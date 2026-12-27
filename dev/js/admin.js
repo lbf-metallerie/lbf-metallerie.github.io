@@ -10,6 +10,7 @@ const Admin = (() => {
 
   const PAGES = {
     valider:      ['À valider', 'M4 12l5 5L20 6'],
+    messages:     ['Messages', 'M4 5h16v11H9l-5 4z'],
     journal:      ['Journal', 'M12 7v5l3 2M12 3a9 9 0 1 1 0 18 9 9 0 0 1 0-18'],
     chantiers:    ['Chantiers', 'M3 21h18M6 21V8l6-4 6 4v13M10 21v-5h4v5'],
     zones:        ['Zones de stockage', 'M4 3v18M20 3v18M4 9h16M4 16h16'],
@@ -17,7 +18,7 @@ const Admin = (() => {
     comptes:      ['Comptes', 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8M4 21c1-6 15-6 16 0'],
     sauvegarde:   ['Sauvegarde', 'M12 3v12M7 10l5 5 5-5M4 20h16'],
   };
-  const GROUPES = [['Au quotidien', ['valider', 'journal']], ['Mes listes', ['chantiers', 'zones', 'fournisseurs']], ['Équipe et données', ['comptes', 'sauvegarde']]];
+  const GROUPES = [['Au quotidien', ['valider', 'messages', 'journal']], ['Mes listes', ['chantiers', 'zones', 'fournisseurs']], ['Équipe et données', ['comptes', 'sauvegarde']]];
   const PROFILS = {
     consultation:   ['Consultation', 'Voit le stock et fait des demandes'],
     gestion:        ['Gestion', 'Ajoute et sort du stock, ses ajouts sont à valider'],
@@ -47,6 +48,7 @@ const Admin = (() => {
 
   const RESUMES = {
     valider:      () => { const n = _nbAttente(); return n ? _pl(n, 'élément') : 'Rien en attente'; },
+    messages:     () => { const n = Messages.aTraiter().length; return n ? `${n} à traiter` : 'Aucun à traiter'; },
     journal:      () => 'Qui a fait quoi, et quand',
     chantiers:    () => `${ctx.chantiers().length} en cours`,
     zones:        () => `${_pl(ctx.racks().length, 'zone')}, plan, étiquettes QR`,
@@ -56,8 +58,8 @@ const Admin = (() => {
   };
 
   function _htmlSommaire() {
-    const n = _nbAttente(), courante = E.page || 'valider';
-    return `<h2>Administration</h2>${GROUPES.map(([titre, pages]) => `<h3>${titre}</h3><div class="ad-bloc">${pages.map(p => `<button type="button" class="ad-ligne" data-ad="page" data-v="${p}"${p === courante ? ' aria-current="page"' : ''}>${_svg(PAGES[p][1])}<span><strong>${PAGES[p][0]}</strong><small>${_e(RESUMES[p]())}</small></span>${p === 'valider' && n ? `<b class="ad-nb">${n}</b>` : ''}${CHEVRON}</button>`).join('')}</div>`).join('')}`;
+    const nb = { valider: _nbAttente(), messages: Messages.aTraiter().length }, courante = E.page || 'valider';
+    return `<h2>Administration</h2>${GROUPES.map(([titre, pages]) => `<h3>${titre}</h3><div class="ad-bloc">${pages.map(p => `<button type="button" class="ad-ligne" data-ad="page" data-v="${p}"${p === courante ? ' aria-current="page"' : ''}>${_svg(PAGES[p][1])}<span><strong>${PAGES[p][0]}</strong><small>${_e(RESUMES[p]())}</small></span>${nb[p] ? `<b class="ad-nb">${nb[p]}</b>` : ''}${CHEVRON}</button>`).join('')}</div>`).join('')}`;
   }
 
   /* ── Pages ────────────────────────────────────────────────────── */
@@ -161,7 +163,7 @@ const Admin = (() => {
     <section class="ad-carte"><strong>Restaurer une sauvegarde</strong><p>Vous voyez le contenu du fichier avant de confirmer.</p><label class="ch-bouton ad-large" tabindex="0">Choisir un fichier<input type="file" id="input-backup-file" accept=".json" hidden></label><div id="backup-restore-recap"></div></section>
     <button type="button" class="ad-danger" data-ad="fiche" data-v="raz">Remettre à zéro des données</button>`;
 
-  const HTML = { valider: _htmlValider, journal: _htmlJournal, chantiers: _htmlChantiers, zones: _htmlZones, fournisseurs: _htmlFournisseurs, comptes: _htmlComptes, sauvegarde: _htmlSauvegarde };
+  const HTML = { messages: () => `${_titre('messages')}<div id="ad-messages"></div>`, valider: _htmlValider, journal: _htmlJournal, chantiers: _htmlChantiers, zones: _htmlZones, fournisseurs: _htmlFournisseurs, comptes: _htmlComptes, sauvegarde: _htmlSauvegarde };
 
   /* ── Affichage ────────────────────────────────────────────────── */
 
@@ -187,6 +189,7 @@ const Admin = (() => {
     if (page === 'fournisseurs') _chargerMail();
     if (E.sauvegarde === undefined) window.SB.lireConfig('derniere_sauvegarde').then(v => { E.sauvegarde = v; _rendreSommaire(); }, err => console.warn('[Admin]', err));
     _rendre();
+    if (page === 'messages') Messages.afficher();
     window.scrollTo(0, 0);
     if (page) document.querySelector('#ad-page h2').focus({ preventScroll: true });
   }
