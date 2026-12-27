@@ -316,11 +316,9 @@
     .ch-vide { padding: 16px; border: 1px dashed #aaa; border-radius: 8px; background: white; color: #5a5a5a; text-align: center; }
     #stock-tel { display: none; }
     .fiches-vide { padding: 30px 12px; text-align: center; color: #666; }
-    .fiches-filtres { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; padding: 12px; background: white; border: 1px solid #d5d5d5; border-radius: 8px; }
-    .fiches-filtres label, .fiches-filtres div { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: #5a5a5a; }
-    .fiches-filtres button, .fiches-filtres select { width: 100%; min-height: 44px; margin: 0; padding: 0 10px; border: 1px solid #bbb; border-radius: 6px; background: white; color: #222; font: bold 14px Tahoma, sans-serif; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .fiches-filtres .th-filtre-actif { background: var(--rouge); border-color: var(--rouge); color: white; }
-    .fiches-filtres > button { grid-column: 1 / -1; text-align: center; }
+    #stock-filtrer { display: inline-flex; align-items: center; flex: none; gap: 6px; min-height: 42px; padding: 0 12px; border: 1px solid #222; border-radius: 8px; background: white; color: #222; font: bold 14px Tahoma, sans-serif; cursor: pointer; } #stock-filtrer[hidden] { display: none; } #stock-filtrer svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; } #stock-filtrer.actif { border-color: var(--rouge); background: var(--rouge); color: white; }
+    #stock-filtres { width: 100%; max-width: 100%; max-height: 88dvh; margin: auto 0 0; padding: 0; border: 0; border-top: 4px solid var(--rouge); border-radius: 12px 12px 0 0; font: 14px/1.4 Tahoma, sans-serif; color: #222; } #stock-filtres[open] { display: flex; flex-direction: column; } #stock-filtres::backdrop { background: rgba(0,0,0,.6); } #stock-filtres header { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px 6px; } #stock-filtres h2 { font-size: 21px; } #stock-filtres h3 { margin: 16px 0 6px; font-size: 15px; color: #444; }
+    .filtres-corps { min-height: 0; padding: 0 16px 16px; overflow-y: auto; overscroll-behavior: contain; } .filtres-corps h3:first-child { margin-top: 4px; } .filtres-choix { display: flex; flex-wrap: wrap; gap: 8px; } .filtres-choix button { min-height: 44px; max-width: 100%; padding: 6px 14px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 15px Tahoma, sans-serif; text-align: left; cursor: pointer; } .filtres-choix [aria-pressed=true] { border-color: var(--rouge); background: #fdeeee; color: #a3161c; font-weight: bold; } #stock-filtres footer { display: grid; grid-template-columns: 1fr 1.6fr; gap: 8px; padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #ccc; } #stock-filtres footer .ch-bouton { min-height: 50px; }
 
     /* Sous-onglets internes (dans toolbar archivées) */
     .sous-onglet-arc {
@@ -1704,7 +1702,6 @@
       <div id="plus-menu" class="plus-menu">
         <button class="sous-onglet" data-onglet="plan">Plan du stock</button>
         <button class="sous-onglet" data-onglet="archivees" data-require="can_validate">Déjà sortis (archives)</button>
-        <button type="button" class="tel-seul" data-filtrer>Filtrer et trier</button>
         <button type="button" class="tel-seul" data-relais="sorties" data-require="can_edit">Sortir plusieurs tôles</button>
         <button type="button" class="tel-seul" data-relais="imprimer">Imprimer la liste</button>
         <button type="button" class="tel-seul" data-relais="exporter">Exporter en CSV</button>
@@ -1719,7 +1716,7 @@
       <button type="button" id="stock-vider" aria-label="Effacer la recherche" hidden>✕</button>
       <div id="stock-guide" role="group" aria-label="Catégories du stock" hidden></div>
     </div>
-    <div class="stock-puces-ligne"><div id="stock-puces" role="group" aria-label="Filtres rapides"></div><button type="button" id="stock-ajouter" data-require="can_add">+</button></div>
+    <div class="stock-puces-ligne"><button type="button" id="stock-filtrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4"/></svg>Filtrer<b></b></button><div id="stock-puces" role="group" aria-label="Filtres rapides"></div><button type="button" id="stock-ajouter" data-require="can_add">+</button></div>
   </div>
 
   <!-- ── TOOLBAR PROFILÉS ─────────────────────────────────────── -->
@@ -1827,6 +1824,7 @@
 
   <!-- ── TABLEAU PRINCIPAL ─────────────────────────────────────── -->
   <div id="filtre-panel"></div>
+  <dialog id="stock-filtres" aria-label="Filtrer le stock"></dialog>
 
   <div class="zone-tableau">
     <div id="bandeau-zone" class="bandeau-zone" hidden></div>
@@ -3069,7 +3067,7 @@
   <script src="../js/calculs-admin.js?v=20261270"></script>
   <script src="../js/messages.js?v=20261272"></script>
   <script src="../js/admin.js?v=20261272"></script>
-  <script src="../js/stock.js?v=20261281"></script>
+  <script src="../js/stock.js?v=20261282"></script>
 
 </body>
 </html>
