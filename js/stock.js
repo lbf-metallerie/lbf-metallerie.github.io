@@ -781,7 +781,7 @@ const Stock = (() => {
     menu.querySelectorAll('[data-relais]').forEach(b => b.addEventListener('click', () =>
       document.getElementById(`btn-${b.dataset.relais}-${_onglet}`)?.click()));
 
-    document.querySelector('[data-filtrer]').addEventListener('click', () => { _filtresOuverts = !_filtresOuverts; _rafraichirStock(); });
+    _attacherFiltresTel();
     _attacherBarreTel();
     _telephone.addEventListener('change', () => { if (_TYPES_ONGLET[_onglet]) _rafraichirStock(); });
   }
@@ -789,12 +789,12 @@ const Stock = (() => {
   /* ── Stock en fiches sur téléphone ───────────────────────────────── */
 
   const _telephone = window.matchMedia('(max-width: 768px)');
-  let _filtresOuverts = false;
   let _ongletStock = 'profils';   // dernier onglet ouvert dans « Stock »
 
+  // La section et l'épaisseur se choisissent déjà dans la recherche et les boutons rapides
   const _FILTRES_FICHES = {
-    profils: [['type', 'Type'], ['desig', 'Désignation'], ['classe', 'Nuance'], ['lieu', 'Emplacement'], ['chantier', 'Chantier'], ['dispo', 'Statut']],
-    toles:   [['type', 'Type'], ['epaisseur', 'Épaisseur'], ['classe', 'Nuance'], ['lieu', 'Emplacement'], ['chantier', 'Chantier d\'origine'], ['dispo', 'Statut']],
+    profils: [['dispo', 'Statut'], ['lieu', 'Emplacement'], ['chantier', 'Chantier'], ['classe', 'Nuance']],
+    toles:   [['dispo', 'Statut'], ['type', 'Type'], ['lieu', 'Emplacement'], ['chantier', 'Chantier d\'origine'], ['classe', 'Nuance']],
   };
   const _TRIS_FICHES = {
     profils: [['designation', 'Désignation'], ['longueur', 'Longueur'], ['lieu', 'Emplacement'], ['date', 'Date']],
@@ -803,19 +803,56 @@ const Stock = (() => {
 
   const _filtresOnglet = () => _onglet === 'profils' ? _filtresP : _filtresT;
 
-  function _htmlFiltresFiches() {
-    const prefixe = _onglet === 'profils' ? 'p' : 't';
-    const boutons = _FILTRES_FICHES[_onglet].map(([cle, nom]) => {
-      const choix = _filtresOnglet()[cle];
-      const libelles = choix.size ? _optionsFiltre(`${prefixe}-${cle}`).filter(o => choix.has(o.value)).map(o => o.label) : [];
-      return `<div>${nom}<button type="button" class="th-filtre-btn${choix.size ? ' th-filtre-actif' : ''}" data-filtre="${prefixe}-${cle}" aria-label="${nom}">${choix.size ? _e(libelles.join(', ')) : 'Tous'}</button></div>`;
-    }).join('');
+  /** Choix d'un filtre : [nom, valeurs]. Les emplacements sont réunis par zone. */
+  function _choixFiltre(cle) {
+    const options = _optionsFiltre(`${_onglet === 'profils' ? 'p' : 't'}-${cle}`);
+    if (cle !== 'lieu') return options.map(o => [o.label, [o.value]]);
+    const zones = new Map();
+    options.forEach(({ value }) => { const z = value.replace(/ - [A-Z]+\d+$/, ''); zones.set(z, [...(zones.get(z) || []), value]); });
+    return [...zones].sort(([a], [b]) => a.localeCompare(b, 'fr', { numeric: true }));
+  }
+
+  function _rendreFiltresTel() {
+    const d = document.getElementById('stock-filtres'), f = _filtresOnglet(), y = d.querySelector('.filtres-corps')?.scrollTop || 0, n = _nbAffiches, mot = _onglet === 'profils' ? 'barre' : 'fiche';
     const tris = _TRIS_FICHES[_onglet].flatMap(([col, nom]) => [['asc', '↑'], ['desc', '↓']].map(([ordre, fl]) =>
       `<option value="${col}|${ordre}"${_tri.col === col && _tri.ordre === ordre ? ' selected' : ''}>${nom} ${fl}</option>`)).join('');
-    return `<div class="fiches-filtres">${boutons}
-      <label style="grid-column:1/-1">Trier par<select data-tri-fiches><option value="">Ordre habituel</option>${tris}</select></label>
-      <button type="button" data-effacer-filtres>Effacer les filtres</button></div>`;
+    d.innerHTML = `<header><h2>Filtrer ${_onglet === 'profils' ? 'les profilés' : 'les tôles'}</h2><button type="button" class="fiche-fermer" data-filtres="fermer" aria-label="Fermer">✕</button></header>
+      <div class="filtres-corps">${_FILTRES_FICHES[_onglet].map(([cle, titre]) => {
+        const choix = _choixFiltre(cle);
+        return choix.length ? `<h3>${titre}</h3><div class="filtres-choix">${choix.map(([nom, valeurs], i) => `<button type="button" data-filtres="choix" data-cle="${cle}" data-i="${i}" aria-pressed="${valeurs.every(v => f[cle].has(v))}">${_e(nom)}</button>`).join('')}</div>` : '';
+      }).join('')}
+      <h3><label for="filtres-tri">Trier par</label></h3><select id="filtres-tri" class="ad-champ"><option value="">Ordre habituel</option>${tris}</select></div>
+      <footer><button type="button" class="ch-bouton" data-filtres="effacer">Tout effacer</button><button type="button" class="ch-bouton rouge" data-filtres="fermer">${n ? `Voir ${n} ${mot}${n > 1 ? 's' : ''}` : 'Aucun résultat'}</button></footer>`;
+    d.querySelector('.filtres-corps').scrollTop = y;
   }
+
+  function _attacherFiltresTel() {
+    const d = document.getElementById('stock-filtres');
+    document.getElementById('stock-filtrer').addEventListener('click', () => { _rendreFiltresTel(); d.showModal(); });
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-filtres]');
+      if (e.target === d || b?.dataset.filtres === 'fermer') return d.close();
+      if (!b) return;
+      const { cle, i } = b.dataset, f = _filtresOnglet();
+      if (b.dataset.filtres === 'effacer') {
+        _FILTRES_FICHES[_onglet].forEach(([k]) => f[k].clear());
+        _tri = { col: null, ordre: 'asc' };
+      } else {
+        const actif = b.getAttribute('aria-pressed') === 'true';
+        _choixFiltre(cle)[i][1].forEach(v => { if (actif) f[cle].delete(v); else f[cle].add(v); });
+      }
+      _rafraichirStock();
+      _rendreFiltresTel();
+      if (cle) d.querySelector(`[data-cle="${cle}"][data-i="${i}"]`)?.focus();
+    });
+    d.addEventListener('change', e => {
+      if (e.target.id !== 'filtres-tri') return;
+      const [col, ordre] = e.target.value.split('|');
+      _tri = { col: col || null, ordre: ordre || 'asc' };
+      _rafraichirStock();
+    });
+  }
+  let _nbAffiches = 0;   // éléments affichés après filtrage
 
   const _TYPES_ONGLET = { profils: 'profil', toles: 'tole', consommables: 'consommable' };
   const _champTexte = () => document.getElementById({ profils: 'p-recherche', toles: 't-recherche', consommables: 'conso-recherche' }[_onglet]);
@@ -838,11 +875,12 @@ const Stock = (() => {
     document.getElementById('stock-vider').hidden = !valeur;
 
     const puce = (action, id, nom, actif) => `<button type="button" data-puce="${action}" data-id="${_e(id)}" aria-pressed="${actif}">${_e(nom)}</button>`;
-    const autres = conso ? 0 : Object.entries(f).filter(([cle, set]) => set.size && set !== familles && set !== precis
-      && !(cle === 'dispo' && set.size === 1 && set.has('disponible'))).length;
+    const filtrer = document.getElementById('stock-filtrer'), nb = conso ? 0 : _FILTRES_FICHES[_onglet].filter(([cle]) => f[cle].size).length + (_tri.col ? 1 : 0);
+    filtrer.hidden = conso;
+    filtrer.classList.toggle('actif', nb > 0);
+    filtrer.querySelector('b').textContent = nb || '';
     const z = document.getElementById('stock-puces'), x = z.scrollLeft;
     z.innerHTML = ''
-      + (autres || _filtresOuverts ? puce('filtres', '', autres ? `Filtres (${autres})` : 'Filtres', true) : '')
       + (conso ? '' : puce('dispo', '', 'Disponible', f.dispo.size === 1 && f.dispo.has('disponible')))
       + _famillesAccueil(type).map(([cle, nom]) => puce('famille', cle, nom, familles.has(cle))).join('');
     z.scrollLeft = x;
@@ -895,7 +933,6 @@ const Stock = (() => {
       if (!puce) return;
       const f = _filtresOnglet(), id = puce.dataset.id;
       switch (puce.dataset.puce) {
-        case 'filtres': _filtresOuverts = !_filtresOuverts; break;
         case 'dispo': {
           const actif = f.dispo.size === 1 && f.dispo.has('disponible');
           f.dispo.clear();
@@ -953,8 +990,7 @@ const Stock = (() => {
   }
 
   function _htmlFiches(data) {
-    const filtres = _filtresOuverts ? _htmlFiltresFiches() : '';
-    if (!data.length) return `<div class="fiches">${filtres}<p class="fiches-vide">Rien en stock pour ces critères.</p></div>`;
+    if (!data.length) return `<div class="fiches"><p class="fiches-vide">Rien en stock pour ces critères.</p></div>`;
     const groupes = new Map();
     data.forEach(b => { const g = _nomGroupe(b); groupes.set(g, [...(groupes.get(g) || []), b]); });
     let liste = [...groupes];
@@ -965,7 +1001,7 @@ const Stock = (() => {
     const deplies = liste.length === 1 || !!_texteStock() || !!_filtreZone;
     if (deplies !== _groupesDeplies) { _groupesDeplies = deplies; _groupesBascules.clear(); }
     const ouvert = g => deplies !== _groupesBascules.has(g), tous = liste.every(([g]) => ouvert(g));
-    return `<div class="fiches">${filtres}
+    return `<div class="fiches">
       <p class="fiches-total"><span>${_totaux(data).join(' · ')}${_derniereMaj()}</span>${liste.length > 1 ? `<button type="button" data-groupes="${tous ? 'replier' : 'deplier'}">${tous ? 'Tout replier' : 'Tout déplier'}</button>` : ''}</p>
       ${liste.map(([g, l]) => {
         const [nb, total] = _totaux(l), affectes = l.filter(b => _statutAffiche(b) !== 'disponible').length;
@@ -1502,17 +1538,6 @@ const Stock = (() => {
     else                                  html = _htmlArchiveesToles(data);
 
     zone.innerHTML = html;
-
-    zone.querySelector('[data-tri-fiches]')?.addEventListener('change', e => {
-      const [col, ordre] = e.target.value.split('|');
-      _tri = { col: col || null, ordre: ordre || 'asc' };
-      _filtrer();
-    });
-    zone.querySelector('[data-effacer-filtres]')?.addEventListener('click', () => {
-      _tri = { col: null, ordre: 'asc' };
-      _resetFiltres(_onglet);
-      _filtrer();
-    });
 
     zone.querySelectorAll('thead th[data-col]').forEach(th => {
       th.addEventListener('click', e => {
@@ -2703,9 +2728,8 @@ ${sections}
     plus.textContent = { plan: 'Plan', archivees: 'Sorties' }[onglet] || 'Plus';
     plus.classList.toggle('actif', plus.textContent !== 'Plus');
     document.getElementById('stock-tel').hidden = !_TYPES_ONGLET[onglet];
-    document.querySelector('[data-filtrer]').hidden = !['profils', 'toles'].includes(onglet);
     document.querySelectorAll('[data-relais]').forEach(b => { b.hidden = !document.getElementById(`btn-${b.dataset.relais}-${onglet}`); });
-    if (precedent !== onglet) { _filtresOuverts = false; document.querySelector('.zone-tableau').scrollTop = 0; }
+    if (precedent !== onglet) document.querySelector('.zone-tableau').scrollTop = 0;
 
     const tpro = document.getElementById('toolbar-profils');
     const ttol = document.getElementById('toolbar-toles');
@@ -2912,6 +2936,7 @@ ${sections}
      ────────────────────────────────────────────────────────────── */
 
   function _majCompteur(nb, total) {
+    _nbAffiches = nb;
     const z = document.getElementById('stock-compteur');
     if (!z) return;
     let s;
