@@ -408,6 +408,7 @@ const Stock = (() => {
     _monterSuivi();
     _monterAdmin();
     _monterMessages();
+    _monterInventaire();
     _initialiserModales();
     _initStickyTop();
 
@@ -1018,6 +1019,7 @@ const Stock = (() => {
   /** État d'un élément, écrit en haut de sa fiche. */
   function _etatFiche(b) {
     const demande = _demandes.find(d => d.id_barre === b.id), debit = _debits.find(d => d.etat === 'reserve' && (d.reservations || []).some(r => r.id === b.id));
+    if (b.statut === 'archivee' && b.motif_archive) return { type: 'attente', texte: b.motif_archive };
     if (b.statut === 'archivee') return { type: 'sorti', texte: b.chantier_affectation ? `Sortie, ${b.chantier_affectation}` : 'Sortie du stock' };
     if (b.statut === 'refuse')   return { type: 'sorti', texte: 'Ajout refusé' };
     if (b.statut === 'en_attente') return { type: 'attente', texte: 'Ajout à valider' };
@@ -1049,10 +1051,12 @@ const Stock = (() => {
       ['chantier', b.chantier_affectation ? 'Chantier' : 'Affecter', 'M3 21h18M6 21V8l6-4 6 4v13M10 21v-5h4v5'],
       ['lieu', 'Déplacer', 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3'],
       ['modifier', 'Modifier', 'M4 20l1-5L16 4l4 4L9 19z'],
-    ].map(([a, nom, c]) => `<button type="button" data-fiche-action="${a}">${icone(c)}${nom}</button>`).join('') : '';
+    ].map(([a, nom, c]) => `<button type="button" data-fiche-action="${a}">${icone(c)}${nom}</button>`).join('')
+      : b.motif_archive && b.statut === 'archivee' && Auth.hasRight('can_validate') ? '<button type="button" class="seul" data-fiche-action="remettre">Retrouvée : remettre en stock</button>' : '';
     actions.onclick = e => {
       const action = e.target.closest('[data-fiche-action]')?.dataset.ficheAction;
       if (!action) return;
+      if (action === 'remettre') return _remettreEnStock(b, m);
       if (action === 'modifier' && profil) return _entrerEditionFicheProfil(b.id, m);
       _fermerModale(m.id);
       if (action === 'modifier') return ouvrirModification(b.id);
@@ -1066,6 +1070,18 @@ const Stock = (() => {
     _ouvrirModale(m.id);
     window.SB.lireHistoriqueParBarre(source.id).then(l => { d.mouvements = CalculsFiche.mouvements(l, source); }, err => { console.error('[Fiche]', err); d.erreur = true; })
       .then(() => { if (_selection === b && d.onglet === 'historique') Fiche.afficher(z, d); });
+  }
+
+  /** Article déclaré absent à un inventaire, puis retrouvé. */
+  async function _remettreEnStock(b, m) {
+    const lieu = _lieux.includes(b.lieu_stockage) || _racks.some(r => r.nom === b.lieu_stockage) ? b.lieu_stockage : _lieux[0];
+    if (!confirm(`Remettre ${b.id} en stock, en ${lieu} ? Vous pourrez ensuite le déplacer.`)) return;
+    try {
+      _integrerLignes([await window.SB.rpc('remettre_en_stock', { p_id: b.id, p_lieu: lieu })]);
+      _fermerModale(m.id);
+      _filtrer();
+      _notif(`${b.id} remis en stock`, 'succes');
+    } catch (err) { console.error('[Stock]', err); _notif('Non enregistré : vérifiez la connexion et réessayez', 'erreur'); }
   }
 
   /** Section de la bibliothèque ; un tube existe à chaud et à froid : on garde celui dont le poids est le plus proche. */
@@ -1111,7 +1127,7 @@ const Stock = (() => {
     z.innerHTML = `
       <strong>📍 ${_e(_filtreZone.nom)}${_filtreZone.allee ? ` · allée ${_e(_filtreZone.allee)}` : ''}</strong>
       ${btn('profils', n.profil, 'profilé')}${btn('toles', n.tole, 'tôle')}
-      <button data-zone-fermer>✕ Tout le stock</button>`;
+      ${Auth.hasRight('can_edit') ? '<button data-zone-inventaire>Inventaire</button>' : ''}<button data-zone-fermer>✕ Tout le stock</button>`;
   }
 
   /* ── Accueil : recherche et alertes ──────────────────────────────── */
@@ -1304,7 +1320,8 @@ const Stock = (() => {
         titre: `Ajout : ${_libelleElement(b)}`, detail: `${_tailleElement(b)} · par ${b.ajoute_par || '—'}`, droite: b.id, action: 'attente' }));
       const demandes = _demandes.map(d => _ligneAccueil({
         titre: `Demande de ${d.demandeur || '—'}`, detail: `${d.id_barre} pour ${_labelChantier(d.chantier_demande) || d.chantier_demande}`, droite: d.id, action: 'attente' }));
-      sections.push(['À valider', [...ajouts, ...demandes]]);
+      const inventaires = Inventaire.aValider().map(i => _ligneAccueil({ titre: `Inventaire ${i.zone}`, detail: `${i.ecarts} écart${i.ecarts > 1 ? 's' : ''}, pointé par ${i.par || '—'}`, action: 'inventaire', id: i.id }));
+      sections.push(['À valider', [...ajouts, ...demandes, ...inventaires]]);
     } else {
       const libelle = { en_attente: 'En attente', valide: 'Acceptée', refuse: 'Refusée' };
       sections.push(['Mes demandes', _mesDemandesActives().map(d => _ligneAccueil({
@@ -1376,6 +1393,7 @@ const Stock = (() => {
         case 'retour-famille': _familleAccueil = ''; return _rendreGuide();
         case 'attente':      return _activerSectionAdmin('valider');
         case 'messages':     return _activerSectionAdmin('messages');
+        case 'inventaire':   return _ouvrirInventaire({ inventaire: id });
         case 'contact':      return _naviguer('contact');
         case 'mes-demandes': return _ouvrirMesDemandes();
         case 'zone':         return _ouvrirZone(_racks.find(r => r.id === id));
@@ -1684,7 +1702,7 @@ const Stock = (() => {
     if (!data.length) return '<div class="fiches"><p class="fiches-vide">Aucune sortie ne correspond.</p></div>';
     const tole = _archivesTab === 'toles', toutes = CalculsFiche.archives(data), max = _archivesMax;
     return `<div class="fiches archives">${CalculsAdmin.parJour(toutes.slice(0, max)).map(j => `<h3>${j.titre}</h3><section class="groupe">${j.lignes.map(l =>
-      `<div class="fiche"><button type="button" data-fiche="${_e(l.id)}"><strong>${_e(_nomFiche(l.b))}</strong><span>${_e(l.chantier || 'Sans chantier')}<small>${_e([l.id, tole ? `${l.b.largeur_mm}×${l.b.longueur_mm}` : ''].filter(Boolean).join(' · '))}</small></span><em>${tole ? CalculsFiche.tolees(l.q) : CalculsFiche.metres(l.q)}</em></button></div>`).join('')}</section>`).join('')}
+      `<div class="fiche"><button type="button" data-fiche="${_e(l.id)}"><strong>${_e(_nomFiche(l.b))}</strong><span>${_e(l.chantier || l.b.motif_archive || 'Sans chantier')}<small>${_e([l.id, tole ? `${l.b.largeur_mm}×${l.b.longueur_mm}` : ''].filter(Boolean).join(' · '))}</small></span><em>${tole ? CalculsFiche.tolees(l.q) : CalculsFiche.metres(l.q)}</em></button></div>`).join('')}</section>`).join('')}
       ${toutes.length > max ? '<button type="button" class="ch-bouton ad-large" data-archives-suite>Voir les sorties plus anciennes</button>' : ''}</div>`;
   }
   let _archivesMax = 60;
@@ -2964,7 +2982,7 @@ ${sections}
     const z = document.getElementById('stock-alerte-demandes');
     if (z) {
       const nbAjoutsEnAttente = (_data?.barres || []).filter(b => b.statut === 'en_attente').length;
-      const nb = _demandes.length + nbAjoutsEnAttente;
+      const nb = _demandes.length + nbAjoutsEnAttente + Inventaire.aValider().length;
       if (!Auth.hasRight('can_validate') || nb === 0) {
         z.style.display = 'none';
       } else {
@@ -2976,6 +2994,7 @@ ${sections}
     }
     _majBanniereMesDemandes();
     Admin.rafraichir();
+    Inventaire.rafraichir();
   }
 
   /* ──────────────────────────────────────────────────────────────
@@ -3584,6 +3603,7 @@ ${sections}
     document.getElementById('bandeau-zone')?.addEventListener('click', e => {
       const onglet = e.target.closest('[data-zone-onglet]')?.dataset.zoneOnglet;
       if (onglet) return _basculerOnglet(onglet);
+      if (e.target.closest('[data-zone-inventaire]')) return _ouvrirInventaire({ rack: _racks.find(r => r.nom === _filtreZone.nom)?.id, allee: _filtreZone.allee });
       if (!e.target.closest('[data-zone-fermer]')) return;
       _filtreZone = null;
       window.history.replaceState(null, '', window.location.pathname);
@@ -9734,10 +9754,10 @@ ${sections}
   }
 
   function _activerSection(nom, afficher) {
-    ['stock', 'admin', 'contact'].forEach(s => { document.getElementById(`section-${s}`).style.display = s === nom ? 'block' : 'none'; });
+    ['stock', 'admin', 'contact', 'inventaire'].forEach(s => { document.getElementById(`section-${s}`).style.display = s === nom ? 'block' : 'none'; });
     document.body.classList.remove('sur-accueil');
     document.body.classList.toggle('sur-admin', nom !== 'stock');
-    Navigation.activer(nom);
+    Navigation.activer(nom === 'inventaire' ? 'stock' : nom);
     afficher();
   }
 
@@ -9809,6 +9829,34 @@ ${sections}
     return f ? 'Fournisseur modifié' : 'Fournisseur ajouté';
   }
 
+  function _ouvrirInventaire(options) { _activerSection('inventaire', () => Inventaire.afficher(options)); }
+
+  function _monterInventaire() {
+    document.querySelector('[data-inventaire]').addEventListener('click', () => _ouvrirInventaire());
+    document.getElementById('accueil-scan').addEventListener('click', async () => {
+      const r = await Scanner.lire(texte => { const l = CalculsInventaire.lireEtiquette(texte), rack = l && _racks.find(x => x.id === l.zone); return rack ? { rack, allee: l.allee } : null; });
+      if (r) _ouvrirZone(r.rack, r.allee);
+    });
+    if (!Auth.hasRight('can_edit')) return;
+    Inventaire.monter({
+      racks: () => _racks, barres: () => _data.barres, nom: _nomFiche,
+      reserve: id => _debits.find(d => d.etat === 'reserve' && (d.reservations || []).some(r => r.id === id))?.nom || '',
+      change: _majMessages, recharger: _relireStock,
+      ajouter(type, lieu) {
+        if (type === 'tole') { _ouvrirModaleAjoutTole(); _monterSelecteurLieu(document.getElementById('at-lieu'), lieu); }
+        else { _ouvrirModaleAjoutProfil(); _monterSelecteurLieu(document.getElementById('ap-lieu'), lieu); }
+      },
+    });
+  }
+
+  async function _relireStock() {
+    const [profils, toles] = await Promise.all([window.SB.lire('stock'), window.SB.lire('stock_toles')]);
+    _data.barres = [...profils, ...toles];
+    _peuplerFiltres();
+    _filtrer();
+    _majAlerteSeuil();
+  }
+
   function _monterMessages() {
     if (!_estVisiteurAnonyme) Messages.monter({ change: _majMessages });
   }
@@ -9838,7 +9886,7 @@ ${sections}
       },
       refuser: refuserElement,
       fiche: id => _parId(id)?.categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id),
-      historique: _ouvrirHistorique,
+      historique: _ouvrirHistorique, inventaire: id => _ouvrirInventaire({ inventaire: id }),
       vuJournal() {
         _recentsVuLe = Date.now();
         try { localStorage.setItem('lbf_recents_vu_le', String(_recentsVuLe)); } catch {}
