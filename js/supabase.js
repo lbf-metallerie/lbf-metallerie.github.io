@@ -40,6 +40,17 @@ async function sbLire(table, opts = {}) {
   return data;
 }
 
+/** Lit une table entière, par pages : le serveur ne renvoie jamais plus de 1000 lignes à la fois. */
+async function sbLireTout(table, pk = 'id') {
+  const lignes = [], page = 1000;
+  for (;;) {
+    const { data, error } = await _sb.from(table).select('*').order(pk).range(lignes.length, lignes.length + page - 1);
+    if (error) throw new Error(`Erreur lecture ${table} : ${error.message}`);
+    lignes.push(...data);
+    if (!data.length) return lignes;
+  }
+}
+
 /**
  * Insère un enregistrement dans une table.
  * @param {string} table
@@ -210,22 +221,20 @@ async function sbLireSortiesToles(dateDebut, dateFinExclusive) {
   return data;
 }
 
-/**
- * Retourne la dernière entrée d'historique pour chaque ID fourni.
- * @param {string[]} ids
- * @returns {Promise<Object>} map barre_id → dernière ligne historique
- */
-async function sbDerniereOpParBarres(ids) {
-  if (!ids.length) return {};
-  const { data, error } = await _sb
-    .from('lbf_barres_historique')
-    .select('*')
-    .in('barre_id', ids)
-    .order('date_operation', { ascending: false });
-  if (error) throw new Error(`Erreur historique multiple : ${error.message}`);
-  const map = {};
-  data.forEach(l => { if (!map[l.barre_id]) map[l.barre_id] = l; });
-  return map;
+/** Journal des profilés et tôles, du plus récent au plus ancien, à partir de la ligne n° `debut`. */
+async function sbLireJournal(types, debut, limite) {
+  let q = _sb.from('lbf_barres_historique').select('*').order('date_operation', { ascending: false }).order('id', { ascending: false }).range(debut, debut + limite - 1);
+  if (types) q = q.in('type_operation', types);
+  const { data, error } = await q;
+  if (error) throw _erreur('lecture du journal', error);
+  return data;
+}
+
+/** Nombre de mouvements enregistrés pour un chantier. */
+async function sbCompterHistorique(chantier) {
+  const { count, error } = await _sb.from('lbf_barres_historique').select('id', { count: 'exact', head: true }).eq('chantier', chantier);
+  if (error) throw _erreur('lecture du journal', error);
+  return count;
 }
 
 // ═══════════════════════════════════════════════════════
@@ -298,6 +307,8 @@ window.SB = {
   insererHistorique:      sbInsererHistorique,
   lireConfig:             sbLireConfig,
   sauvegarderConfig:      sbSauvegarderConfig,
-  derniereOpParBarres:    sbDerniereOpParBarres,
+  lireJournal:            sbLireJournal,
+  compterHistorique:      sbCompterHistorique,
+  lireTout:               sbLireTout,
   appelerFonction:        sbAppelerFonction,
 };

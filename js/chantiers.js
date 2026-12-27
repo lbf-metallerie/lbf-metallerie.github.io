@@ -20,15 +20,16 @@ const Chantiers = (() => {
 
   /** Chantiers actifs, plus ceux qui ont encore quelque chose d'enregistré. */
   function _liste() {
-    const fiches = new Map(ctx.chantiers().map(c => [c.nom, c]));
-    ctx.donnees().barres.forEach(b => { const n = b.chantier_affectation; if (n && !fiches.has(n) && ['valide', 'archivee'].includes(b.statut)) fiches.set(n, { nom: n, ferme: true }); });
+    const fiches = new Map(ctx.chantiers().map(c => [c.nom, c])), termines = new Map(ctx.termines().map(c => [c.nom, { ...c, ferme: true, termine: true }]));
+    ctx.donnees().barres.forEach(b => { const n = b.chantier_affectation; if (n && !fiches.has(n) && ['valide', 'archivee'].includes(b.statut)) fiches.set(n, termines.get(n) || { nom: n, ferme: true }); });
+    termines.forEach((c, n) => { if (!fiches.has(n)) fiches.set(n, c); });
     return [...fiches.values()].map(c => ({ c, b: _bilan(c.nom) })).sort((x, y) => !!x.c.ferme - !!y.c.ferme || !!_aFaire(y.b) - !!_aFaire(x.b) || y.b.dernier.localeCompare(x.b.dernier) || x.c.nom.localeCompare(y.c.nom, 'fr'));
   }
 
   function _htmlListe() {
     const tous = _liste().map(x => ({ ...x, texte: [x.c.nom, x.c.numero_affaire, x.c.ville].join(' ') }));
     const l = E.requete.trim() ? CalculsStock.chercher(tous, E.requete) : tous;
-    return l.map(({ c, b }) => `<button type="button" class="ch-carte${_aFaire(b) ? ' faire' : ''}" data-ch="${E.choix ? 'cocher' : 'ouvrir'}" data-v="${_e(c.nom)}"${E.choix ? ` aria-pressed="${E.choix.has(c.nom)}"` : ''}>${E.choix ? `<i class="ch-coche">${E.choix.has(c.nom) ? '✓' : ''}</i>` : ''}<span><strong>${_e(c.nom)}</strong><small>${_e([c.numero_affaire, c.ville, c.ferme ? 'retiré de la liste des chantiers' : ''].filter(Boolean).join(' · '))}</small>
+    return l.map(({ c, b }) => `<button type="button" class="ch-carte${_aFaire(b) ? ' faire' : ''}" data-ch="${E.choix ? 'cocher' : 'ouvrir'}" data-v="${_e(c.nom)}"${E.choix ? ` aria-pressed="${E.choix.has(c.nom)}"` : ''}>${E.choix ? `<i class="ch-coche">${E.choix.has(c.nom) ? '✓' : ''}</i>` : ''}<span><strong>${_e(c.nom)}</strong><small>${_e([c.numero_affaire, c.ville, c.termine ? 'terminé' : c.ferme ? 'retiré de la liste des chantiers' : ''].filter(Boolean).join(' · '))}</small>
       <small>${[b.affectes.length && `${_pl(b.affectes.length, 'article')} en attente`, b.kg && `${_kg(b.kg)} sortis`].filter(Boolean).join(' · ') || 'Rien pour le moment'}</small></span>${_aFaire(b) ? `<em>${_aFaire(b)} à faire</em>` : ''}</button>`).join('') || '<p class="ch-vide">Aucun chantier trouvé.</p>';
   }
 
@@ -55,10 +56,10 @@ const Chantiers = (() => {
   }
 
   function _htmlPage(nom) {
-    const c = ctx.chantiers().find(x => x.nom === nom), b = _bilan(nom), demandees = b.commandes.filter(x => x.etat === 'demandee').length;
+    const c = ctx.chantiers().find(x => x.nom === nom), t = ctx.termines().find(x => x.nom === nom), b = _bilan(nom), demandees = b.commandes.filter(x => x.etat === 'demandee').length;
     const actif = c ? '' : ' disabled';
     return `<button type="button" class="ch-retour" data-ch="retour">← Chantiers</button>
-      <header class="ch-titre"><div><h2>${_e(nom)}</h2><p>${_e(c ? [c.numero_affaire, c.ville].filter(Boolean).join(' · ') : 'Retiré de la liste des chantiers')}</p></div><button type="button" class="ch-bouton" data-ch="imprimer">Imprimer</button></header>
+      <header class="ch-titre"><div><h2>${_e(nom)}</h2><p>${_e(c || t ? [(c || t).numero_affaire, (c || t).ville, !c && 'Terminé'].filter(Boolean).join(' · ') : 'Retiré de la liste des chantiers')}</p></div><button type="button" class="ch-bouton" data-ch="imprimer">Imprimer</button></header>
       <div class="ch-actions"><button type="button" class="ch-bouton rouge" data-ch="sortir"${actif}>Sortir</button><button type="button" class="ch-bouton" data-ch="debiter"${actif}>Débiter</button><button type="button" class="ch-bouton" data-ch="affecter"${actif}>Affecter</button></div>
       <div class="ch-chiffres"><p><b>${_kg(b.kg) || '0 kg'}</b>sortis</p><p><b>${b.affectes.length}</b>en attente${b.affectes.length ? `<br>${_kg(_kgAffecte(b))}` : ''}</p><p><b>${E.commandes ? demandees : '…'}</b>en commande</p></div>
       ${_aFaire(b) ? `<h3>À faire</h3>${_htmlFaire(b)}` : ''}
