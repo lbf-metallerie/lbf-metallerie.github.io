@@ -981,24 +981,33 @@ const Stock = (() => {
     m.classList.toggle('fiche-courte', tel);
     m.classList.remove('fiche-saisie');
     if (!tel) return;
-    m.querySelector('.modale-titre').innerHTML = `${_e(_nomGroupe(b))}<small>${_e([b.id, b.is_chute ? 'chute' : ''].filter(Boolean).join(' · '))}</small>`;
+    m.querySelector('.modale-titre').innerHTML = `<span>${_e(_nomGroupe(b))}<small>${_e([b.id, b.is_chute ? 'chute' : ''].filter(Boolean).join(' · '))}</small></span><button type="button" class="fiche-fermer" aria-label="Fermer">✕</button>`;
+    m.querySelector('.fiche-fermer').onclick = () => _fermerModale(m.id);
     const p = b.categorie === 'profil' ? 'dprofil' : 'dtole';
-    ['longueur', 'largeur', 'quantite', 'classe', 'chantier-aff', 'lieu'].forEach(k => m.querySelector(`#${p}-${k}`)?.closest('.fiche-info-item').classList.add('cle'));
+    ['longueur', 'largeur', 'quantite', 'classe', 'chantier-aff', 'lieu'].forEach(k => {
+      const v = m.querySelector(`#${p}-${k}`);
+      v?.closest('.fiche-info-item').classList.toggle('cle', v.textContent.trim() !== '—');
+    });
     let z = m.querySelector('.fiche-actions');
     if (!z) { z = document.createElement('div'); z.className = 'fiche-actions'; m.querySelector('.modale-footer').after(z); }
     const modif = Auth.hasRight('can_edit') && !opts.readOnly && b.statut !== 'archivee';
-    z.innerHTML = [
-      modif && ['chantier', 'Affecter à un chantier'], modif && ['lieu', 'Déplacer'],
-      b.lieu_stockage && !_estVisiteurAnonyme && ['plan', 'Voir sur le plan'], ['historique', 'Historique'], ['details', 'Plus de détails'],
-    ].filter(Boolean).map(([a, nom]) => `<button type="button" data-fiche-action="${a}">${nom}</button>`).join('');
+    const icone = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
+    const bouton = (action, contenu) => `<button type="button" data-fiche-action="${action}">${contenu}</button>`;
+    z.innerHTML = (modif ? `<div class="fiche-outils">${[
+      ['chantier', b.chantier_affectation ? 'Chantier' : 'Affecter', 'M3 21h18M6 21V8l6-4 6 4v13M10 21v-5h4v5'],
+      ['lieu', 'Déplacer', 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3'],
+      ['modifier', 'Modifier', 'M4 20l1-5L16 4l4 4L9 19z'],
+    ].map(([a, nom, d]) => bouton(a, icone(d) + nom)).join('')}</div>` : '')
+      + `<div class="fiche-liens">${b.lieu_stockage && b.statut !== 'archivee' && !_estVisiteurAnonyme ? bouton('plan', `Voir sur le plan${icone('M9 5l7 7-7 7')}`) : ''}${bouton('details', `<span>Toutes les infos et l'historique</span>${icone('M5 9l7 7 7-7')}`)}</div>`;
     z.onclick = e => {
-      const action = e.target.closest('[data-fiche-action]')?.dataset.ficheAction;
+      const cible = e.target.closest('[data-fiche-action]'), action = cible?.dataset.ficheAction;
       if (!action) return;
       if (action === 'plan') { _fermerModale(m.id); return _ouvrirCarte(b.lieu_stockage); }
-      if (action === 'historique' || action === 'details') {
-        m.classList.remove('fiche-courte');
-        z.querySelectorAll('[data-fiche-action=historique],[data-fiche-action=details]').forEach(x => x.remove());
-        return void m.querySelector(action === 'details' ? '.modale-titre' : `#${p}-historique`).scrollIntoView({ block: 'start' });
+      if (action === 'modifier') return m.querySelector(`#${p}-btn-modifier`).click();
+      if (action === 'details') {
+        const courte = m.classList.toggle('fiche-courte');
+        cible.querySelector('span').textContent = courte ? 'Toutes les infos et l\'historique' : 'Réduire la fiche';
+        return void m.querySelector('.modale-titre').scrollIntoView({ block: 'start' });
       }
       _fermerModale(m.id);
       _selectionIds.clear();

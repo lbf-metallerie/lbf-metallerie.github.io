@@ -180,7 +180,7 @@
       border: none;
       border-bottom: 2px solid transparent;
       margin-bottom: -1px;
-      font-family: Tahoma;
+      font-family: Tahoma, sans-serif;
       font-size: 12px;
       font-weight: bold;
       color: #888;
@@ -219,7 +219,7 @@
     .conso-fiche.bas p, .conso-fiche.bas p b { color: #c01d24; } .conso-fiche .conso-btn-moins { width: 58px; height: 52px; font-size: 18px; border-radius: 8px; }
     .conso-options:not([hidden]) { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 6px 0 6px 10px; padding-top: 10px; border-top: 1px solid #e2e2e2; }
     .conso-options label { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; font-size: 14px; } .conso-options input { width: 100px; height: 44px; border: 1px solid #bbb; border-radius: 6px; font-size: 16px; text-align: center; }
-    .conso-options button, .fiche-actions button { min-height: 44px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: bold 13px Tahoma, sans-serif; cursor: pointer; }
+    .conso-options button { min-height: 44px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: bold 13px Tahoma, sans-serif; cursor: pointer; }
     #accueil-raccourcis:not([hidden]) { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 12px; }
     #accueil-raccourcis > :is(button, a) { display: grid; align-content: center; gap: 3px; min-height: 76px; padding: 10px 14px; border: 0; border-radius: 8px; background: var(--noir); color: white; font: 13px Tahoma, sans-serif; text-align: left; text-decoration: none; cursor: pointer; }
     #accueil-raccourcis > button:first-child { background: var(--rouge); } #accueil-raccourcis > :is(button, a):hover { opacity: .9; } #accueil-raccourcis strong { font-size: 18px; } #accueil-raccourcis small { font-size: 13px; opacity: .9; }
@@ -338,7 +338,7 @@
       border: none;
       border-radius: 3px;
       cursor: pointer;
-      font-family: Tahoma;
+      font-family: Tahoma, sans-serif;
       font-size: 13px;
       font-weight: bold;
       transition: opacity .15s;
@@ -352,7 +352,7 @@
       border: 1px solid var(--gris-bord);
       border-radius: 3px;
       font-size: 12px;
-      font-family: Tahoma;
+      font-family: Tahoma, sans-serif;
       background: white;
       color: var(--noir);
       cursor: pointer;
@@ -365,7 +365,7 @@
       border: 1px solid var(--gris-bord);
       border-radius: 3px;
       font-size: 13px;
-      font-family: Tahoma;
+      font-family: Tahoma, sans-serif;
       width: 200px;
       transition: border-color .15s;
     }
@@ -547,7 +547,7 @@
     .lieu-cascade { display: flex; gap: 4px; align-items: center; }
     .lieu-sel {
       flex: 1; min-width: 0; border: 1px solid var(--gris-bord); border-radius: 3px;
-      padding: 4px 6px; font-size: 12px; font-family: Tahoma; background: #fff;
+      padding: 4px 6px; font-size: 12px; font-family: Tahoma, sans-serif; background: #fff;
     }
     .lieu-sel:focus { outline: none; border-color: var(--vert); }
     .lieu-sel-rack  { flex: 2; }
@@ -581,7 +581,7 @@
       border: none;
       border-radius: 2px;
       cursor: pointer;
-      font-family: Tahoma;
+      font-family: Tahoma, sans-serif;
       background: #e8e8e8;
       color: var(--noir);
       vertical-align: middle;
@@ -599,7 +599,7 @@
     .cell-inline-input {
       width: 100%; box-sizing: border-box;
       border: 1.5px solid var(--vert); border-radius: 3px;
-      padding: 3px 5px; font-size: 12px; font-family: Tahoma;
+      padding: 3px 5px; font-size: 12px; font-family: Tahoma, sans-serif;
       background: #fff; outline: none; min-width: 60px;
     }
     select.cell-inline-input { cursor: pointer; }
@@ -610,7 +610,7 @@
       border: none;
       border-radius: 2px;
       cursor: pointer;
-      font-family: Tahoma;
+      font-family: Tahoma, sans-serif;
       margin-right: 2px;
       font-weight: bold;
       transition: opacity .15s;
@@ -697,7 +697,7 @@
       padding: 7px 10px;
       border: 1px solid var(--gris-bord);
       border-radius: 3px;
-      font-family: Tahoma;
+      font-family: Tahoma, sans-serif;
       font-size: 13px;
       color: var(--noir);
       background: white;
@@ -718,7 +718,7 @@
       border: none;
       border-radius: 3px;
       cursor: pointer;
-      font-family: Tahoma;
+      font-family: Tahoma, sans-serif;
       font-size: 13px;
       font-weight: bold;
       transition: opacity .15s;
@@ -802,7 +802,7 @@
     .cco-lignes-head, .cco-ligne { display:grid; grid-template-columns:1fr 80px 100px 32px; gap:6px; align-items:start; }
     .cco-lignes-head { font-size:11px; color:#888; text-transform:uppercase; padding:4px 6px; border-bottom:1px solid #eee; }
     .cco-ligne { padding:6px; border-bottom:1px solid #eee; }
-    .cco-ligne select, .cco-ligne input { width:100%; padding:6px 8px; border:1px solid var(--gris-bord); border-radius:3px; font-family:Tahoma; font-size:13px; box-sizing:border-box; }
+    .cco-ligne select, .cco-ligne input { width:100%; padding:6px 8px; border:1px solid var(--gris-bord); border-radius:3px; font-family:Tahoma, sans-serif; font-size:13px; box-sizing:border-box; }
     .cco-cell-ref select.cco-categorie { margin-bottom:4px; }
     .cco-nouv-ligne1 { display:flex; gap:4px; }
     .conso-cat-nouvelle { flex:1 1 100%; width:100%; margin-top:4px; border:2px solid var(--vert) !important; }
@@ -885,7 +885,7 @@
     /* ── Champ modale comptes ────────────────────────────────────── */
     .champ { margin-bottom: 14px; }
     .champ label { display: block; font-size: 10px; font-weight: bold; color: #666; text-transform: uppercase; letter-spacing: .6px; margin-bottom: 5px; }
-    .champ input, .champ select { width: 100%; padding: 8px 11px; border: 1px solid var(--gris-bord); border-radius: 3px; font-family: Tahoma; font-size: 13px; color: var(--noir); outline: none; transition: border-color .15s; }
+    .champ input, .champ select { width: 100%; padding: 8px 11px; border: 1px solid var(--gris-bord); border-radius: 3px; font-family: Tahoma, sans-serif; font-size: 13px; color: var(--noir); outline: none; transition: border-color .15s; }
     .champ input:focus, .champ select:focus { border-color: var(--rouge); }
     .champ-mdp-wrap { position: relative; }
     .champ-mdp-wrap input { padding-right: 38px; }
@@ -1517,7 +1517,7 @@
     }
     .tole-famille-stats { color: #888; font-size: 12px; margin-left: auto; white-space: nowrap; }
     .tole-famille .hist-table { margin-top: 0; border: none; }
-    .tole-famille .hist-table th { background: #f7f7f7; color: #555; font-family: Tahoma; }
+    .tole-famille .hist-table th { background: #f7f7f7; color: #555; font-family: Tahoma, sans-serif; }
     .tole-arbre-indent { color: #ccc; font-family: monospace; }
     .tole-arbre-current td { background: #fffde7 !important; }
     .tole-arbre-current td:first-child { border-left: 3px solid var(--or); }
@@ -1580,7 +1580,7 @@
     /* ── MODALE CHAMP / LABEL / INPUT (générique) ────────────── */
     .modale-champ  { margin-bottom: 12px; }
     .modale-label  { display: block; font-size: 12px; font-weight: 600; color: #444; margin-bottom: 4px; }
-    .modale-input  { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #ccc; border-radius: 3px; font-size: 13px; font-family: Tahoma; }
+    .modale-input  { width: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px solid #ccc; border-radius: 3px; font-size: 13px; font-family: Tahoma, sans-serif; }
     .modale-input:focus { outline: none; border-color: var(--bleu-info); box-shadow: 0 0 0 2px rgba(33,150,243,.15); }
     .requis        { color: var(--rouge); }
 
@@ -1648,16 +1648,21 @@
       #stock-ajouter { width: 44px; min-height: 42px; flex: none; border: 0; border-radius: 8px; background: var(--rouge); color: white; font-size: 22px; cursor: pointer; }
       .fiche-tel { align-items: flex-end; padding: env(safe-area-inset-top, 0px) 0 0; }
       .fiche-tel .modale { width: 100%; max-width: 100%; border-radius: 12px 12px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
-      .fiche-tel .modale-titre { margin-bottom: 10px; font: bold 22px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; } .fiche-tel .modale-titre small { display: block; margin-top: 2px; font-size: 14px; font-weight: normal; color: #5a5a5a; }
+      .fiche-tel .modale-titre { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 10px; font: bold 22px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; } .fiche-tel .modale-titre small { display: block; margin-top: 2px; font-size: 14px; font-weight: normal; color: #5a5a5a; }
       .fiche-tel .modale > .fiche-infos { grid-template-columns: 1fr 1fr; } .fiche-tel .fiche-info-label { font-size: 12px; color: #5a5a5a; text-transform: none; letter-spacing: 0; } .fiche-tel .fiche-info-val { font-size: 15px; overflow-wrap: anywhere; }
       .fiche-courte .modale > .fiche-infos > .fiche-info-item:not(.cle), .fiche-courte #dprofil-toggle-schema, .fiche-courte #dprofil-schema, .fiche-courte #dprofil-historique, .fiche-courte #dtole-historique { display: none !important; }
       .fiche-courte .cle .fiche-info-val { font-size: 17px; }
       .fiche-courte.fiche-saisie .modale > .fiche-infos { display: none; }
       #stock-tel:not([hidden]) ~ .zone-tableau .pied-tableau { display: none !important; }
-      .fiche-tel .modale-footer .btn-modale { flex-basis: calc(50% - 4px); }
-      .fiche-tel .modale-footer { margin-top: 12px; gap: 8px; } .fiche-tel .modale-footer .btn-modale { min-height: 46px; border-radius: 8px; }
-      .fiche-tel :is(#dprofil-btn-utiliser, #dprofil-btn-demander, #dprofil-btn-valider, #dprofil-btn-enregistrer, #dtole-btn-sortie, #dtole-btn-valider) { order: -1; flex: 1 1 100%; min-height: 54px; font-size: 17px; }
-      .fiche-tel:not(.fiche-saisie) .fiche-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+      .fiche-fermer { flex: none; width: 44px; height: 44px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 18px Tahoma, sans-serif; cursor: pointer; }
+      .fiche-tel .modale-footer { margin-top: 12px; padding-top: 0; border-top: 0; gap: 8px; } .fiche-tel .modale-footer .btn-modale { flex: 1 1 calc(50% - 4px); min-height: 52px; border-radius: 8px; font: bold 16px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; }
+      .fiche-tel :is(#dprofil-btn-valider, #dtole-btn-valider) { order: -2; } .fiche-tel :is(#dprofil-btn-refuser, #dtole-btn-refuser) { order: -1; } .fiche-tel :is(#dprofil-btn-utiliser, #dprofil-btn-demander, #dtole-btn-sortie) { flex-basis: 100%; }
+      .fiche-tel .modale-footer :is([onclick*="m-detail"], #dprofil-btn-modifier, #dtole-btn-modifier), .fiche-saisie :is(.fiche-actions, .fiche-fermer, #dprofil-btn-refuser) { display: none !important; }
+      .fiche-courte :is(#dprofil-demande-info, #dtole-demande-info) { display: none !important; }
+      .fiche-saisie .modale > .fiche-infos { grid-template-columns: 1fr; } .fiche-saisie :is(.fiche-infos, #dprofil-utiliser-zone) :is(select, input:not([type=radio]), textarea, button) { min-height: 44px; border-radius: 6px !important; font-size: 16px !important; } .fiche-saisie #dprofil-historique { display: none; }
+      .fiche-actions { display: block; margin-top: 8px; } .fiche-outils { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .fiche-actions svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .fiche-outils button { display: grid; place-items: center; gap: 4px; min-height: 64px; padding: 8px 4px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: bold 14px Tahoma, sans-serif; cursor: pointer; }
+      .fiche-liens { margin-top: 12px; border-top: 1px solid #e2e2e2; } .fiche-liens button { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 50px; padding: 0 4px; border: 0; border-bottom: 1px solid #e2e2e2; background: none; color: #222; font: 15px Tahoma, sans-serif; text-align: left; cursor: pointer; } .fiche-liens button:last-child { border-bottom: 0; } .fiche-liens svg { width: 18px; height: 18px; color: #777; } .fiche-tel:not(.fiche-courte) [data-fiche-action=details] svg { transform: rotate(180deg); }
       #toolbar-synthese { flex-wrap: nowrap; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; } #toolbar-synthese button { flex: none; min-height: 40px; padding: 0 13px; border-radius: 8px; background: white; font-size: 13px; color: #444; } #toolbar-synthese .actif { background: var(--noir); border-color: var(--noir); color: white; }
       .pc-seul { display: none; } .tel-seul { display: block; }
       .app-version { display: none; }
@@ -3230,7 +3235,7 @@
   <script src="../js/suivi.js?v=20261251"></script>
   <script src="../js/calculs-admin.js?v=20261270"></script>
   <script src="../js/admin.js?v=20261270"></script>
-  <script src="../js/stock.js?v=20261270"></script>
+  <script src="../js/stock.js?v=20261271"></script>
 
 </body>
 </html>
