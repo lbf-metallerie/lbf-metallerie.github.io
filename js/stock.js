@@ -638,7 +638,9 @@ const Stock = (() => {
 
     if (_tri.col) {
       resultats = _trier(resultats);
-    } else if (_filtreZone && _onglet !== 'archivees') {
+    } else if (_onglet === 'archivees') {
+      resultats = [...resultats].sort((a, b) => (Date.parse(CalculsFiche.dateSortie(b)) || 0) - (Date.parse(CalculsFiche.dateSortie(a)) || 0));
+    } else if (_filtreZone) {
       const nom = b => `${b.section_type || ''} ${b.designation || ''}`;
       resultats = [...resultats].sort((a, b) => CalculsStock.comparerEmplacements(a.lieu_stockage, b.lieu_stockage)
         || nom(a).localeCompare(nom(b), 'fr', { numeric: true }) || (a.epaisseur_mm || 0) - (b.epaisseur_mm || 0));
@@ -995,10 +997,12 @@ const Stock = (() => {
     const profil = b.categorie === 'profil', z = m.querySelector('.fv'), modif = Auth.hasRight('can_edit') && ['valide', 'en_attente'].includes(b.statut);
     m.classList.add('fiche-vue');
     m.classList.remove('fiche-saisie');
+    // L'historique d'un morceau sorti est tenu sur la barre ou la tôle d'où il vient
+    const origine = CalculsFiche.origine(b, _data.barres), source = origine && b.statut === 'archivee' && !b.is_chute ? origine : b;
     const d = {
-      b, onglet, nom: _nomFiche(b), etat: _etatFiche(b), plan: !_estVisiteurAnonyme && (() => { _fermerModale(m.id); _ouvrirCarte(b.lieu_stockage); }), chantier: n => _labelChantier(n) || n,
+      b, source, onglet, nom: _nomFiche(b), etat: _etatFiche(b), plan: !_estVisiteurAnonyme && (() => { _fermerModale(m.id); _ouvrirCarte(b.lieu_stockage); }), chantier: n => _labelChantier(n) || n,
       poids: profil ? _poidsEffectifProfil(b) : b.poids_total_kg, section: profil ? _sectionDeBarre(b) : null,
-      origine: CalculsFiche.origine(b, _data.barres), morceaux: CalculsFiche.morceaux(b, _data.barres), chutes: CalculsFiche.chutes(b, _data.barres),
+      origine, morceaux: CalculsFiche.morceaux(source, _data.barres), chutes: CalculsFiche.chutes(source, _data.barres),
       mouvements: null, erreur: false,
       fermer: () => _fermerModale(m.id),
       ouvrir: id => { _fermerModale(m.id); _parId(id).categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id); },
@@ -1024,7 +1028,7 @@ const Stock = (() => {
     Fiche.afficher(z, d);
     m.querySelector('.modale-footer').hidden = ![...m.querySelectorAll('.modale-footer button')].some(x => x.style.display !== 'none');
     _ouvrirModale(m.id);
-    window.SB.lireHistoriqueParBarre(b.id).then(l => { d.mouvements = CalculsFiche.mouvements(l, b); }, err => { console.error('[Fiche]', err); d.erreur = true; })
+    window.SB.lireHistoriqueParBarre(source.id).then(l => { d.mouvements = CalculsFiche.mouvements(l, source); }, err => { console.error('[Fiche]', err); d.erreur = true; })
       .then(() => { if (_selection === b && d.onglet === 'historique') Fiche.afficher(z, d); });
   }
 
@@ -1100,14 +1104,20 @@ const Stock = (() => {
           b.is_chute ? 'chute' : '', b.classe_acier, b.lieu_stockage, chantier, b.ref_commande, b.fournisseur, b.commentaire].join(' '),
       });
     });
+    // Déjà sortis : en dernier, pour retrouver leur historique
+    const sortis = Auth.hasRight('can_edit') ? CalculsFiche.archives(_data.barres.filter(b => b.statut === 'archivee')) : [];
     if (Auth.hasRight('can_edit')) _consommables.forEach(c => index.push({
       type: 'consommable', id: c.id, titre: c.description, detail: `${c.qte ?? 0} en stock`,
       texte: [c.description, c.reference, c.categorie].join(' '),
     }));
+    sortis.forEach(({ id, q, chantier, date, b }) => index.push({
+      type: 'sorti', id, titre: _libelleElement(b), detail: `Sortie le ${_fmtDate(date)} · ${b.categorie === 'tole' ? CalculsFiche.tolees(q) : CalculsFiche.metres(q)}${chantier ? ` → ${chantier}` : ''}`,
+      texte: [id, _libelleElement(b), `${b.section_type || ''}${b.designation || ''}`, _labelChantier(chantier), 'sorti sortie archive'].join(' '),
+    }));
     return index;
   }
 
-  const _LIBELLES_RECHERCHE = { zone: 'Zones', profil: 'Profilés', tole: 'Tôles', consommable: 'Consommables' };
+  const _LIBELLES_RECHERCHE = { zone: 'Zones', profil: 'Profilés', tole: 'Tôles', consommable: 'Consommables', sorti: 'Déjà sortis' };
 
   let _categorieAccueil = '';   // catégorie choisie pour trier les résultats de la recherche
 
@@ -1321,6 +1331,7 @@ const Stock = (() => {
       switch (l.dataset.accueil) {
         case 'profil':       return ouvrirDetailProfil(id);
         case 'tole':         return ouvrirDetailTole(id);
+        case 'sorti':        return _ouvrirHistorique(id);
         case 'debit':        return void (window.location.href = `bibliotheque.html?debit=${encodeURIComponent(id)}`);
         case 'raccourci':    return _raccourci(id);
         case 'categorie':    return _choisirCategorie(id);
@@ -1484,7 +1495,7 @@ const Stock = (() => {
     if (!zone) return;
 
     let html;
-    if (_telephone.matches && _onglet !== 'archivees') html = _htmlFiches(data);
+    if (_telephone.matches) html = _onglet === 'archivees' ? _htmlArchivesTel(data) : _htmlFiches(data);
     else if (_onglet === 'profils')       html = _htmlProfils(data);
     else if (_onglet === 'toles')         html = _htmlToles(data);
     else if (_archivesTab === 'profils')  html = _htmlArchiveesProfils(data);
@@ -1643,6 +1654,16 @@ const Stock = (() => {
     }
   }
 
+  /** Archives sur téléphone : une ligne par sortie, réunies par jour. */
+  function _htmlArchivesTel(data) {
+    if (!data.length) return '<div class="fiches"><p class="fiches-vide">Aucune sortie ne correspond.</p></div>';
+    const tole = _archivesTab === 'toles', toutes = CalculsFiche.archives(data), max = _archivesMax;
+    return `<div class="fiches archives">${CalculsAdmin.parJour(toutes.slice(0, max)).map(j => `<h3>${j.titre}</h3><section class="groupe">${j.lignes.map(l =>
+      `<div class="fiche"><button type="button" data-fiche="${_e(l.id)}"><strong>${_e(_nomFiche(l.b))}</strong><span>${_e(l.chantier || 'Sans chantier')}<small>${_e([l.id, tole ? `${l.b.largeur_mm}×${l.b.longueur_mm}` : ''].filter(Boolean).join(' · '))}</small></span><em>${tole ? CalculsFiche.tolees(l.q) : CalculsFiche.metres(l.q)}</em></button></div>`).join('')}</section>`).join('')}
+      ${toutes.length > max ? '<button type="button" class="ch-bouton ad-large" data-archives-suite>Voir les sorties plus anciennes</button>' : ''}</div>`;
+  }
+  let _archivesMax = 60;
+
   /**
    * Génère le HTML du tableau des profilés archivés
    */
@@ -1673,7 +1694,7 @@ const Stock = (() => {
     } else {
       data.forEach(b => {
         const poidsEff  = _poidsEffectifProfil(b);
-        const dateLabel = _fmtDate(b.date_modif || b.date_ajout);
+        const dateLabel = _fmtDate(CalculsFiche.dateSortie(b));
         const chantier  = _labelChantier(b.chantier_affectation) || '—';
         h += `<tr data-id="${_e(b.id)}">
           <td class="td-id"><span class="chip-id">${_e(b.id)}</span></td>
@@ -1728,7 +1749,7 @@ const Stock = (() => {
         const surf     = _surfaceTole(b);
         const surfTot  = surf * (b.quantite || 1);
         const poidsU   = b.poids_unitaire_kg || 0;
-        const dateLabel = _fmtDate(b.date_modif || b.date_ajout);
+        const dateLabel = _fmtDate(CalculsFiche.dateSortie(b));
         const chantier = _labelChantier(b.chantier_affectation) || '—';
         h += `<tr data-id="${_e(b.id)}">
           <td class="td-id"><span class="chip-id">${_e(b.id)}</span></td>
@@ -2679,7 +2700,7 @@ ${sections}
     if (['profils', 'toles', 'consommables'].includes(onglet)) _ongletStock = onglet;
     Navigation.activer(entree);
     const plus = document.querySelector('.plus-bouton');
-    plus.textContent = { plan: 'Plan', archivees: 'Archives' }[onglet] || 'Plus';
+    plus.textContent = { plan: 'Plan', archivees: 'Sorties' }[onglet] || 'Plus';
     plus.classList.toggle('actif', plus.textContent !== 'Plus');
     document.getElementById('stock-tel').hidden = !_TYPES_ONGLET[onglet];
     document.querySelector('[data-filtrer]').hidden = !['profils', 'toles'].includes(onglet);
@@ -2896,7 +2917,7 @@ ${sections}
     let s;
     if (_onglet === 'profils')        s = ['profilé', 'profilés'];
     else if (_onglet === 'toles')     s = ['tôle', 'tôles'];
-    else                              s = ['barre archivée', 'barres archivées'];
+    else s = _archivesTab === 'toles' ? ['fiche de tôle archivée', 'fiches de tôles archivées'] : ['barre archivée', 'barres archivées'];
     z.textContent = nb === total
       ? `${nb} ${nb > 1 ? s[1] : s[0]}`
       : `${nb} ${nb > 1 ? s[1] : s[0]} affichées sur ${total}`;
@@ -3338,7 +3359,9 @@ ${sections}
           return _filtrer();
         }
         const fiche = e.target.closest('[data-fiche]')?.dataset.fiche;
+        if (fiche && _onglet === 'archivees') return _ouvrirHistorique(fiche);
         if (fiche) return _onglet === 'toles' ? ouvrirDetailTole(fiche) : ouvrirDetailProfil(fiche);
+        if (e.target.closest('[data-archives-suite]')) { _archivesMax += 60; return _filtrer(); }
 
         if (e.target.closest('button')) return;
         const tdEd = e.target.closest('td.cell-editable');

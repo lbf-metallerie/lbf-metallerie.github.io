@@ -295,6 +295,7 @@
     .fv-dessin { display: block; width: 100%; max-height: 300px; } .fv-dessin .matiere { fill: #c6ced6; fill-rule: evenodd; stroke: #222; stroke-width: 1.5; } .fv-dessin .cote { fill: none; stroke: var(--rouge); } .fv-dessin circle { fill: var(--rouge); } .fv-dessin text { fill: #222; font: bold 15px Tahoma, sans-serif; } .fv-note { margin: 6px 0; color: #5a5a5a; text-align: center; } .fv-trois { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; padding: 12px 0; border-block: 1px solid #e2e2e2; } .fv-trois b { display: block; font-size: 18px; color: #222; }
     .fv-decoupe { display: flex; gap: 2px; height: 44px; border-radius: 6px; overflow: hidden; } .fv-decoupe span { display: grid; place-items: center; min-width: 3px; background: #b9bec4; font-size: 13px; font-weight: bold; white-space: nowrap; overflow: hidden; } .fv-decoupe .reste { background: var(--vert); color: white; } .fv-legende { margin-top: 8px; list-style: none; } .fv-legende li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; } .fv-legende li::before { content: ""; flex: none; width: 11px; height: 11px; border-radius: 3px; background: #b9bec4; } .fv-legende .reste::before { background: var(--vert); } .fv-legende b { min-width: 72px; }
     .fv-mouvements { list-style: none; } .fv-mouvements li { position: relative; padding: 0 0 18px 24px; } .fv-mouvements li::before { content: ""; position: absolute; top: 5px; left: 3px; width: 11px; height: 11px; border-radius: 50%; background: #222; } .fv-mouvements .sortie::before { background: var(--rouge); } .fv-mouvements .entree::before { background: var(--vert); } .fv-mouvements li:not(:last-child)::after { content: ""; position: absolute; top: 18px; bottom: -4px; left: 8px; width: 1px; background: #bbb; } .fv-mouvements strong { font-size: 16px; } .fv-mouvements :is(span, small, strong) { display: block; overflow-wrap: anywhere; } .fv-mouvements small { margin-top: 2px; font-size: 13px; color: #5a5a5a; }
+    .archives .fiche > button { grid-template-columns: 104px minmax(0, 1fr) auto; } .archives .fiche:first-child { border-top: 0; } .archives .fiche em { background: #ececec; color: #333; } .fv-legende em { padding: 1px 7px; border-radius: 4px; background: #222; color: white; font-style: normal; font-size: 12px; } .archives h3 { margin: 16px 2px 6px; font: bold 15px Tahoma, sans-serif; color: #444; } .archives h3::first-letter { text-transform: uppercase; }
     .fiche-vue .modale-footer { flex: none; flex-wrap: wrap; margin: 0; padding: 10px 16px 0; border-top: 1px solid #ccc; gap: 8px; } :is(.fiche-vue, .fiche-saisie) .modale-footer .btn-modale { flex: 1 1 calc(50% - 4px); min-height: 50px; border-radius: 8px; font: bold 16px Tahoma, sans-serif; } .fiche-vue .modale-footer :is(#dprofil-btn-utiliser, #dprofil-btn-demander, #dtole-btn-sortie) { flex-basis: 100%; }
     .fiche-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: none; gap: 8px; padding: 8px 16px calc(14px + env(safe-area-inset-bottom, 0px)); } .fiche-actions button { display: grid; place-items: center; gap: 2px; min-height: 60px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: bold 14px Tahoma, sans-serif; cursor: pointer; } .fiche-actions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .fiche-saisie .modale-titre { font: bold 20px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; } .fiche-saisie :is(.fiche-infos, #dprofil-utiliser-zone) :is(select, input:not([type=radio]), textarea, button) { min-height: 44px; border-radius: 6px !important; font-size: 16px !important; }
@@ -1615,7 +1616,8 @@
       .plus-menu.ouvert { display: block; }
       .plus-menu button { display: block; width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 6px; background: none; color: #222; font: 14px Tahoma, sans-serif; text-align: left; cursor: pointer; }
       .plus-menu button.actif { background: #f0f0f0; font-weight: bold; }
-      #toolbar-profils, #toolbar-toles, #toolbar-consommables { display: none !important; }
+      #toolbar-profils, #toolbar-toles, #toolbar-consommables, #toolbar-archivees > :not([data-arc-tab], #a-recherche) { display: none !important; }
+      #toolbar-archivees [data-arc-tab] { flex: 1; min-height: 44px; border: 1px solid #c4c4c4; border-radius: 8px; font: bold 14px Tahoma, sans-serif; } #toolbar-archivees #a-recherche { flex: 1 1 100%; height: 50px; padding: 0 16px; border: 1px solid #bbb; border-radius: 8px; font-size: 16px; }
       #stock-tel:not([hidden]) { display: block; padding: 0 12px 8px; }
       #stock-recherche { height: 52px; padding: 0 48px 0 16px; font-size: 17px; } #stock-recherche::-webkit-search-cancel-button { display: none; }
       #stock-vider { position: absolute; right: 4px; top: 4px; width: 44px; height: 44px; border: 0; background: none; color: #555; font-size: 17px; cursor: pointer; }
@@ -1701,7 +1703,7 @@
       <button type="button" class="plus-bouton" aria-expanded="false" aria-controls="plus-menu">Plus</button>
       <div id="plus-menu" class="plus-menu">
         <button class="sous-onglet" data-onglet="plan">Plan du stock</button>
-        <button class="sous-onglet" data-onglet="archivees" data-require="can_validate">Archives</button>
+        <button class="sous-onglet" data-onglet="archivees" data-require="can_validate">Déjà sortis (archives)</button>
         <button type="button" class="tel-seul" data-filtrer>Filtrer et trier</button>
         <button type="button" class="tel-seul" data-relais="sorties" data-require="can_edit">Sortir plusieurs tôles</button>
         <button type="button" class="tel-seul" data-relais="imprimer">Imprimer la liste</button>
@@ -3058,8 +3060,8 @@
   <script src="../js/calculs-stock.js?v=20261241"></script>
   <script src="../js/calculs-debit.js?v=20261226"></script>
   <script src="../js/calculs-profils.js?v=20261280"></script>
-  <script src="../js/calculs-fiche.js?v=20261280"></script>
-  <script src="../js/fiche.js?v=20261280"></script>
+  <script src="../js/calculs-fiche.js?v=20261281"></script>
+  <script src="../js/fiche.js?v=20261281"></script>
   <script src="../js/sortir.js?v=20261250"></script>
   <script src="../js/calculs-chantiers.js?v=20261250"></script>
   <script src="../js/chantiers.js?v=20261270"></script>
@@ -3067,7 +3069,7 @@
   <script src="../js/calculs-admin.js?v=20261270"></script>
   <script src="../js/messages.js?v=20261272"></script>
   <script src="../js/admin.js?v=20261272"></script>
-  <script src="../js/stock.js?v=20261280"></script>
+  <script src="../js/stock.js?v=20261281"></script>
 
 </body>
 </html>

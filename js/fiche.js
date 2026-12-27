@@ -66,14 +66,15 @@ const Fiche = (() => {
     return `<ol class="fv-mouvements">${l.map(m => `<li class="${m.type}"><strong>${_e(m.titre)}</strong>${m.lignes.map(x => `<span>${_e(x)}</span>`).join('')}<small>${_e([_date(m.date) + _heure(m.date), m.par].filter(Boolean).join(', '))}</small></li>`).join('')}</ol>`;
   }
 
-  function _historique({ b, morceaux, chutes, mouvements, erreur }) {
+  function _historique({ b, source, morceaux, chutes, mouvements, erreur }) {
     const tole = b.categorie === 'tole', q = tole ? tolees : metres, total = morceaux.reduce((s, m) => s + m.q, 0);
     const large = m => m.q / total > (tole ? .2 : .17);   // place pour écrire dans le morceau
+    const lien = `<button type="button" class="fv-suite" data-fv="ouvrir" data-id="${_e(source.id)}">Ouvrir ${_e(source.id)}</button>`;
     return `${morceaux.length ? `<h3>${tole ? `Ce que sont devenues les ${tolees(total)}` : `Ce qu'est devenue la barre de ${metres(total)}`}</h3>
         <div class="fv-decoupe" aria-hidden="true">${morceaux.map(m => `<span style="flex:${m.q}"${m.reste ? ' class="reste"' : ''}>${large(m) ? (tole ? m.q : metres(m.q)) : ''}</span>`).join('')}</div>
-        <ul class="fv-legende">${morceaux.map(m => `<li${m.reste ? ' class="reste"' : ''}><b>${q(m.q)}</b>${m.reste ? 'en stock' : _e(m.chantier || 'sorti')}</li>`).join('')}</ul>` : ''}
+        <ul class="fv-legende">${morceaux.map(m => `<li${m.reste ? ' class="reste"' : ''}><b>${q(m.q)}</b>${m.reste ? 'en stock' : _e(m.chantier || 'sorti')}${source !== b && m.ids.includes(b.id) ? ` <em>${tole ? 'dont cette tôle' : 'ce morceau'}</em>` : ''}</li>`).join('')}</ul>` : ''}
       ${chutes.length ? `<h3>Chutes gardées</h3>${chutes.map(c => `<button type="button" class="fv-suite" data-fv="ouvrir" data-id="${_e(c.id)}">${_e(`${_nb(c.largeur_mm)} × ${_nb(c.longueur_mm)}, ${c.lieu_stockage || 'sans emplacement'}`)}</button>`).join('')}` : ''}
-      <h3>Mouvements</h3>${erreur ? '<p class="ad-erreur" role="alert">Historique illisible : vérifiez la connexion.</p>' : mouvements ? _htmlMouvements(mouvements) : '<p class="fv-vide">Chargement…</p>'}`;
+      ${source !== b ? lien : ''}<h3>Mouvements${source !== b ? ` de ${_e(source.id)}` : ''}</h3>${erreur ? '<p class="ad-erreur" role="alert">Historique illisible : vérifiez la connexion.</p>' : mouvements ? _htmlMouvements(mouvements) : '<p class="fv-vide">Chargement…</p>'}`;
   }
 
   /* ── Affichage ────────────────────────────────────────────────── */
