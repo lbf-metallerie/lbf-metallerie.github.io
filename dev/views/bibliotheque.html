@@ -467,7 +467,7 @@ button.cmd-ligne, .cmd-nom { cursor:pointer; } .cmd-ligne > div:first-child, .cm
   <button class="sub-tab" id="onglet-commandes" onclick="switchOnglet('commandes',this)" hidden>Commandes</button>
   <button class="sub-tab" id="onglet-debit" onclick="switchOnglet('debit',this)">Débit de barres</button>
   <button class="sub-tab" onclick="switchOnglet('calcul-toles',this)">Calcul tôles</button>
-  <button class="sub-tab active" onclick="switchOnglet('profils',this)">Bibliothèque</button>
+  <button class="sub-tab active" id="onglet-profils" onclick="switchOnglet('profils',this)">Bibliothèque</button>
   <button class="sub-tab" onclick="switchOnglet('memo-galva',this)">Mémo galva</button>
 </div>
 
@@ -688,8 +688,8 @@ button.cmd-ligne, .cmd-nom { cursor:pointer; } .cmd-ligne > div:first-child, .cm
 <script src="../js/supabase.js?v=20261222"></script>
 <script src="../auth/auth.js?v=20261222"></script>
 <script src="../js/calculs-debit.js?v=20261226"></script>
-<script src="../js/calculs-profils.js?v=20261226"></script>
-<script src="../js/bibliotheque.js?v=20261226"></script>
+<script src="../js/calculs-profils.js?v=20261280"></script>
+<script src="../js/bibliotheque.js?v=20261280"></script>
 <script src="../js/calculs-stock.js?v=20261241"></script>
 <script src="../js/calculs-toles.js?v=20261227"></script>
 <script src="../js/commande-mail.js?v=20261240"></script>
@@ -739,6 +739,7 @@ function biblioSetHeaderProfil(profil) {
   ongletCommandes.hidden = !Commandes.peutCommander();
   const params = new URLSearchParams(window.location.search);
   if (params.has('debit') || params.get('outil') === 'debit') switchOnglet('debit', document.getElementById('onglet-debit'));
+  else if (params.has('profil')) switchOnglet('profils', document.getElementById('onglet-profils'));
   else if (!ongletCommandes.hidden) switchOnglet('commandes', ongletCommandes);
   await biblioInit();
 })();

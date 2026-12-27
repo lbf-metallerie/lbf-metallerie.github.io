@@ -285,7 +285,20 @@
     #admin-plan > p { margin: 0 2px 8px; color: #5a5a5a; } #admin-plan-canvas-wrap { position: relative; margin-top: 8px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; line-height: 0; cursor: crosshair; overflow: hidden; } #admin-plan-img { display: block; width: 100%; height: auto; } #admin-plan-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     @media (min-width: 900px) { .ad-cadre { display: grid; grid-template-columns: 300px minmax(0, 760px); gap: 28px; max-width: 1130px; padding-top: 22px; } #section-admin.ouverte #ad-sommaire, #section-admin:not(.ouverte) main { display: block; } .ad-retour { display: none; } #ad-sommaire [aria-current] { background: var(--noir); color: white; } #ad-sommaire [aria-current] small, #section-admin #ad-sommaire [aria-current] svg { color: #d6d6d6; } }
     @media (max-width: 640px) { #ad-dialogue { width: 100%; margin: auto 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); border-radius: 12px 12px 0 0; } }
-    .fiche-lieu { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; background: none; color: #a3161c; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; } .fiche-lieu svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+    /* Fiche d'une barre ou d'une tôle (js/fiche.js) */
+    .fiche-vue .modale { display: flex; flex-direction: column; width: min(620px, 98vw); height: min(720px, 92dvh); padding: 0; overflow: hidden; } .fiche-vue .modale > :not(.fv, .modale-footer, .fiche-actions), .fiche-saisie :is(.fv, .fiche-actions), .modale-footer[hidden] { display: none !important; }
+    .fv { display: flex; flex: 1; flex-direction: column; min-height: 0; font: 14px/1.4 Tahoma, sans-serif; color: #222; } .fv header { display: flex; align-items: start; gap: 12px; padding: 16px 16px 8px; } .fv header div { flex: 1; min-width: 0; } .fv h2 { font-size: 24px; line-height: 1.15; overflow-wrap: anywhere; } .fv header p { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; color: #5a5a5a; } .fv h3 { margin: 22px 0 6px; font-size: 15px; color: #444; } .fv-corps > h3:first-child { margin-top: 0; }
+    .fv-etat { padding: 2px 9px; border-radius: 4px; background: #e9e9e9; color: #333; font-size: 13px; font-weight: bold; } .fv-etat.libre { background: #eaf3eb; color: #234a28; } .fv-etat.attente { background: var(--or-bg); color: #6d5000; } .fiche-fermer { flex: none; width: 44px; height: 44px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 18px Tahoma, sans-serif; cursor: pointer; }
+    .fv-onglets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: none; padding: 0 16px; border-bottom: 1px solid #ccc; } .fv-onglets button { min-height: 46px; padding: 0; border: 0; border-bottom: 3px solid transparent; background: none; color: #555; font: 15px Tahoma, sans-serif; cursor: pointer; } .fv-onglets [aria-selected=true] { border-color: var(--rouge); color: #222; font-weight: bold; } .fv-corps { flex: 1; min-height: 0; padding: 16px; overflow-y: auto; overscroll-behavior: contain; }
+    .fv-chiffres { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; } :is(.fv-chiffres, .fv-trois) p { color: #5a5a5a; } .fv-chiffres b, .fv-lieu { display: block; font-size: 21px; line-height: 1.25; color: #222; overflow-wrap: anywhere; } .fv-lieu { display: flex; align-items: center; gap: 6px; min-height: 44px; margin: -9px 0; padding: 0; border: 0; background: none; color: #a3161c; font: bold 21px/1.25 Tahoma, sans-serif; text-align: left; text-decoration: underline; cursor: pointer; } .fv-lieu svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
+    .fv dl { border-top: 1px solid #e2e2e2; } .fv dl div { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #e2e2e2; } .fv dt { flex: none; color: #5a5a5a; } .fv dd { margin: 0; text-align: right; overflow-wrap: anywhere; } .fv-suite { display: block; width: 100%; min-height: 46px; margin-top: 10px; padding: 0 14px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 15px Tahoma, sans-serif; text-align: left; cursor: pointer; } .fv-vide { padding: 14px 0; color: #5a5a5a; }
+    .fv-dessin { display: block; width: 100%; max-height: 300px; } .fv-dessin .matiere { fill: #c6ced6; fill-rule: evenodd; stroke: #222; stroke-width: 1.5; } .fv-dessin .cote { fill: none; stroke: var(--rouge); } .fv-dessin circle { fill: var(--rouge); } .fv-dessin text { fill: #222; font: bold 15px Tahoma, sans-serif; } .fv-note { margin: 6px 0; color: #5a5a5a; text-align: center; } .fv-trois { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 10px; padding: 12px 0; border-block: 1px solid #e2e2e2; } .fv-trois b { display: block; font-size: 18px; color: #222; }
+    .fv-decoupe { display: flex; gap: 2px; height: 44px; border-radius: 6px; overflow: hidden; } .fv-decoupe span { display: grid; place-items: center; min-width: 3px; background: #b9bec4; font-size: 13px; font-weight: bold; white-space: nowrap; overflow: hidden; } .fv-decoupe .reste { background: var(--vert); color: white; } .fv-legende { margin-top: 8px; list-style: none; } .fv-legende li { display: flex; align-items: baseline; gap: 8px; padding: 3px 0; } .fv-legende li::before { content: ""; flex: none; width: 11px; height: 11px; border-radius: 3px; background: #b9bec4; } .fv-legende .reste::before { background: var(--vert); } .fv-legende b { min-width: 72px; }
+    .fv-mouvements { list-style: none; } .fv-mouvements li { position: relative; padding: 0 0 18px 24px; } .fv-mouvements li::before { content: ""; position: absolute; top: 5px; left: 3px; width: 11px; height: 11px; border-radius: 50%; background: #222; } .fv-mouvements .sortie::before { background: var(--rouge); } .fv-mouvements .entree::before { background: var(--vert); } .fv-mouvements li:not(:last-child)::after { content: ""; position: absolute; top: 18px; bottom: -4px; left: 8px; width: 1px; background: #bbb; } .fv-mouvements strong { font-size: 16px; } .fv-mouvements :is(span, small, strong) { display: block; overflow-wrap: anywhere; } .fv-mouvements small { margin-top: 2px; font-size: 13px; color: #5a5a5a; }
+    .fiche-vue .modale-footer { flex: none; flex-wrap: wrap; margin: 0; padding: 10px 16px 0; border-top: 1px solid #ccc; gap: 8px; } :is(.fiche-vue, .fiche-saisie) .modale-footer .btn-modale { flex: 1 1 calc(50% - 4px); min-height: 50px; border-radius: 8px; font: bold 16px Tahoma, sans-serif; } .fiche-vue .modale-footer :is(#dprofil-btn-utiliser, #dprofil-btn-demander, #dtole-btn-sortie) { flex-basis: 100%; }
+    .fiche-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: none; gap: 8px; padding: 8px 16px calc(14px + env(safe-area-inset-bottom, 0px)); } .fiche-actions button { display: grid; place-items: center; gap: 2px; min-height: 60px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: bold 14px Tahoma, sans-serif; cursor: pointer; } .fiche-actions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .fiche-saisie .modale-titre { font: bold 20px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; } .fiche-saisie :is(.fiche-infos, #dprofil-utiliser-zone) :is(select, input:not([type=radio]), textarea, button) { min-height: 44px; border-radius: 6px !important; font-size: 16px !important; }
+    @media (max-width: 768px) { .modale-bg:is(.fiche-vue, .fiche-saisie) { align-items: flex-end; padding: env(safe-area-inset-top, 0px) 0 0; } .modale-bg:is(.fiche-vue, .fiche-saisie) .modale { width: 100%; max-width: 100%; border-radius: 12px 12px 0 0; } .fiche-vue .modale { height: 92dvh; } .fiche-saisie .modale > .fiche-infos { grid-template-columns: 1fr; } }
     /* Messages */
     #section-contact h2 { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; } #section-contact h2 + * { margin-top: 12px; } #section-contact h3 { margin: 22px 2px 8px; font-size: 15px; color: #444; } #section-contact svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .msg-page { display: block !important; max-width: 760px !important; }
     textarea.ad-champ { height: auto; min-height: 120px; padding: 10px 12px; line-height: 1.4; resize: vertical; } .msg-joindre { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; } .msg-joindre label { position: relative; display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 52px; padding: 0 6px; text-align: center; } .msg-joindre input { position: absolute; width: 1px; height: 1px; opacity: 0; } .msg-joindre label:focus-within { outline: 2px solid var(--noir); }
@@ -300,7 +313,7 @@
     .su-seuils { margin-top: 10px; } .su-seuils summary { min-height: 44px; padding: 11px 2px; color: #a3161c; font-size: 15px; cursor: pointer; } .su-seuils p { margin-bottom: 8px; color: #5a5a5a; } .su-seuils div { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; } .su-seuils label, .su-dates label { display: grid; gap: 4px; font-size: 13px; color: #5a5a5a; } .su-seuils input, .su-dates input { width: 100%; min-width: 0; height: 44px; padding: 0 10px; border: 1px solid #bbb; border-radius: 8px; background: white; font: 16px Tahoma, sans-serif; }
     .su-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; } .su-total { margin: 10px 2px; color: #444; } .su-total b { margin-right: 6px; font-size: 20px; color: #222; } .su-page .ch-choix { overflow-x: auto; scrollbar-width: none; } .su-page .ch-choix button { flex: none; }
     .ch-vide { padding: 16px; border: 1px dashed #aaa; border-radius: 8px; background: white; color: #5a5a5a; text-align: center; }
-    #stock-tel, .fiche-actions { display: none; }
+    #stock-tel { display: none; }
     .fiches-vide { padding: 30px 12px; text-align: center; color: #666; }
     .fiches-filtres { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; padding: 12px; background: white; border: 1px solid #d5d5d5; border-radius: 8px; }
     .fiches-filtres label, .fiches-filtres div { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: #5a5a5a; }
@@ -1515,49 +1528,6 @@
     .hist-table tr:last-child td { border-bottom: none; }
     .hist-table tr:hover td { background: #f7f7f7; }
 
-    /* ── Arbre de traçabilité tôle ─────────────────────────────── */
-    .tole-famille { margin-bottom: 18px; border: 1px solid var(--gris-clair); border-radius: 4px; overflow: hidden; }
-    .tole-famille-header {
-      display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
-      background: #f0f7ff; border-bottom: 1px solid #d0e4f7;
-      padding: 9px 14px; font-size: 13px;
-    }
-    .tole-famille-stats { color: #888; font-size: 12px; margin-left: auto; white-space: nowrap; }
-    .tole-famille .hist-table { margin-top: 0; border: none; }
-    .tole-famille .hist-table th { background: #f7f7f7; color: #555; font-family: Tahoma, sans-serif; }
-    .tole-arbre-indent { color: #ccc; font-family: monospace; }
-    .tole-arbre-current td { background: #fffde7 !important; }
-    .tole-arbre-current td:first-child { border-left: 3px solid var(--or); }
-    .tole-statut-consomme { color: #999; font-size: 11px; }
-    .tole-statut-reste    { color: #e67e22; font-size: 11px; }
-    .tole-statut-stock    { color: var(--vert); font-size: 11px; }
-    .tole-statut-attente  { color: var(--or); font-size: 11px; }
-    .tole-surf-cons { font-size: 10px; color: #e67e22; margin-top: 2px; }
-    .tole-journal-section { margin-top: 4px; }
-    .tole-journal-titre {
-      font-size: 11px; font-weight: bold; text-transform: uppercase;
-      letter-spacing: .4px; color: #666;
-      border-bottom: 1px solid var(--gris-clair);
-      padding-bottom: 6px; margin-bottom: 0;
-    }
-
-    /* Badges type d'opération */
-    .badge-operation {
-      display: inline-block;
-      padding: 2px 8px;
-      border-radius: 3px;
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: .5px;
-    }
-    .badge-op-entree     { background: #e8f5e9; color: #2e7d32; }
-    .badge-op-affectation{ background: #fff3e0; color: #e65100; }
-    .badge-op-retour     { background: #e3f2fd; color: #1565c0; }
-    .badge-op-sortie     { background: #fce4ec; color: #c62828; }
-    .badge-op-archivage  { background: #f3e5f5; color: #6a1b9a; }
-    .badge-op-validation   { background: #f1f8e9; color: #558b2f; }
-    .badge-op-modification { background: #f5f5f5; color: #546e7a; }
 
     /* Chip code barre physique */
     .chip-code {
@@ -1653,23 +1623,7 @@
       #stock-puces button { flex: none; min-height: 42px; padding: 0 13px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 14px Tahoma, sans-serif; cursor: pointer; }
       #stock-puces [aria-pressed=true] { border-color: var(--rouge); background: #fdeeee; color: #a3161c; font-weight: bold; }
       #stock-ajouter { width: 44px; min-height: 42px; flex: none; border: 0; border-radius: 8px; background: var(--rouge); color: white; font-size: 22px; cursor: pointer; }
-      .fiche-tel { align-items: flex-end; padding: env(safe-area-inset-top, 0px) 0 0; }
-      .fiche-tel .modale { width: 100%; max-width: 100%; border-radius: 12px 12px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px)); }
-      .fiche-tel .modale-titre { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 10px; font: bold 22px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; } .fiche-tel .modale-titre small { display: block; margin-top: 2px; font-size: 14px; font-weight: normal; color: #5a5a5a; }
-      .fiche-tel .modale > .fiche-infos { grid-template-columns: 1fr 1fr; } .fiche-tel .fiche-info-label { font-size: 12px; color: #5a5a5a; text-transform: none; letter-spacing: 0; } .fiche-tel .fiche-info-val { font-size: 15px; overflow-wrap: anywhere; }
-      .fiche-courte .modale > .fiche-infos > .fiche-info-item:not(.cle), .fiche-courte #dprofil-toggle-schema, .fiche-courte #dprofil-schema, .fiche-courte #dprofil-historique, .fiche-courte #dtole-historique { display: none !important; }
-      .fiche-courte .cle .fiche-info-val { font-size: 17px; } .fiche-lieu { min-height: 44px; margin: -8px 0; }
-      .fiche-courte.fiche-saisie .modale > .fiche-infos { display: none; }
       #stock-tel:not([hidden]) ~ .zone-tableau .pied-tableau { display: none !important; }
-      .fiche-fermer { flex: none; width: 44px; height: 44px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 18px Tahoma, sans-serif; cursor: pointer; }
-      .fiche-tel .modale-footer { margin-top: 12px; padding-top: 0; border-top: 0; gap: 8px; } .fiche-tel .modale-footer .btn-modale { flex: 1 1 calc(50% - 4px); min-height: 52px; border-radius: 8px; font: bold 16px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; }
-      .fiche-tel :is(#dprofil-btn-valider, #dtole-btn-valider) { order: -2; } .fiche-tel :is(#dprofil-btn-refuser, #dtole-btn-refuser) { order: -1; } .fiche-tel :is(#dprofil-btn-utiliser, #dprofil-btn-demander, #dtole-btn-sortie) { flex-basis: 100%; }
-      .fiche-tel .modale-footer :is([onclick*="m-detail"], #dprofil-btn-modifier, #dtole-btn-modifier), .fiche-saisie :is(.fiche-actions, .fiche-fermer, #dprofil-btn-refuser) { display: none !important; }
-      .fiche-courte :is(#dprofil-demande-info, #dtole-demande-info) { display: none !important; }
-      .fiche-saisie .modale > .fiche-infos { grid-template-columns: 1fr; } .fiche-saisie :is(.fiche-infos, #dprofil-utiliser-zone) :is(select, input:not([type=radio]), textarea, button) { min-height: 44px; border-radius: 6px !important; font-size: 16px !important; } .fiche-saisie #dprofil-historique { display: none; }
-      .fiche-actions { display: block; margin-top: 8px; } .fiche-outils { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; } .fiche-actions svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-      .fiche-outils button { display: grid; place-items: center; gap: 4px; min-height: 64px; padding: 8px 4px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: bold 14px Tahoma, sans-serif; cursor: pointer; }
-      .fiche-liens { margin-top: 12px; border-top: 1px solid #e2e2e2; } .fiche-liens button { display: flex; justify-content: space-between; align-items: center; width: 100%; min-height: 50px; padding: 0 4px; border: 0; border-bottom: 1px solid #e2e2e2; background: none; color: #222; font: 15px Tahoma, sans-serif; text-align: left; cursor: pointer; } .fiche-liens button:last-child { border-bottom: 0; } .fiche-liens svg { width: 18px; height: 18px; color: #777; } .fiche-tel:not(.fiche-courte) [data-fiche-action=details] svg { transform: rotate(180deg); }
       #toolbar-synthese { flex-wrap: nowrap; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; } #toolbar-synthese button { flex: none; min-height: 40px; padding: 0 13px; border-radius: 8px; background: white; font-size: 13px; color: #444; } #toolbar-synthese .actif { background: var(--noir); border-color: var(--noir); color: white; }
       .pc-seul { display: none; } .tel-seul { display: block; }
       .app-version { display: none; }
@@ -1685,7 +1639,6 @@
       #hist-contenu .hist-table th,
       #hist-contenu .hist-table td { padding: 5px 7px; }
       #hist-titre { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      .tole-famille-header { font-size: 12px; padding: 7px 10px; gap: 8px; }
 
       .modale-footer { flex-wrap: wrap; justify-content: flex-start; gap: 6px; }
       .modale-footer .btn-modale { flex: 1 1 calc(50% - 3px); text-align: center; }
@@ -2639,115 +2592,16 @@
        MODALE 5 — FICHE DÉTAIL TÔLE (lecture seule)
        ══════════════════════════════════════════════════════════════ -->
   <div id="m-detail-tole" class="modale-bg" role="dialog" aria-modal="true" aria-label="Fiche tôle">
-    <div class="modale modale-lg">
-      <div class="modale-titre">Fiche tôle</div>
-
-      <div id="dtole-dispo" style="margin-bottom:10px"></div>
-
-      <div id="dtole-demande-info" style="display:none;margin-bottom:14px;padding:10px 12px;background:#fff8e6;border:1px solid #f0d99a;border-radius:6px">
-        <div style="font-weight:bold;font-size:12px;color:#8a6d1f;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Demande d'attribution en cours</div>
-        <div class="fiche-infos" style="gap:8px">
-          <div class="fiche-info-item">
-            <div class="fiche-info-label">Demandeur</div>
-            <div class="fiche-info-val" id="dtole-dem-demandeur">—</div>
-          </div>
-          <div class="fiche-info-item">
-            <div class="fiche-info-label">Destination</div>
-            <div class="fiche-info-val" id="dtole-dem-destination">—</div>
-          </div>
-          <div class="fiche-info-item">
-            <div class="fiche-info-label">Date de demande</div>
-            <div class="fiche-info-val" id="dtole-dem-date">—</div>
-          </div>
-          <div class="fiche-info-item" style="grid-column:1/-1">
-            <div class="fiche-info-label">Remarque</div>
-            <div class="fiche-info-val" id="dtole-dem-commentaire">—</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="fiche-infos">
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Type</div>
-          <div class="fiche-info-val" id="dtole-type">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Classe d'acier</div>
-          <div class="fiche-info-val" id="dtole-classe">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Épaisseur</div>
-          <div class="fiche-info-val" id="dtole-epaisseur">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Largeur</div>
-          <div class="fiche-info-val" id="dtole-largeur">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Longueur</div>
-          <div class="fiche-info-val" id="dtole-longueur">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Quantité</div>
-          <div class="fiche-info-val" id="dtole-quantite">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Surface totale</div>
-          <div class="fiche-info-val" id="dtole-surface">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Poids unitaire</div>
-          <div class="fiche-info-val" id="dtole-poids-u">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Poids total</div>
-          <div class="fiche-info-val" id="dtole-poids-t">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Chantier d'origine</div>
-          <div class="fiche-info-val" id="dtole-chantier">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Chantier affecté</div>
-          <div class="fiche-info-val" id="dtole-chantier-aff">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Lieu de stockage</div>
-          <div class="fiche-info-val" id="dtole-lieu">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Réf. commande</div>
-          <div class="fiche-info-val" id="dtole-ref">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Date d'ajout</div>
-          <div class="fiche-info-val" id="dtole-date">—</div>
-        </div>
-        <div class="fiche-info-item">
-          <div class="fiche-info-label">Commentaire</div>
-          <div class="fiche-info-val" id="dtole-commentaire">—</div>
-        </div>
-      </div>
-
-      <!-- Historique chargé async -->
-      <div id="dtole-historique" style="margin-top:4px"></div>
-
+    <div class="modale">
+      <div class="fv"></div>
       <div class="modale-footer">
-        <button class="btn-modale btn-modale-gris" onclick="document.getElementById('m-detail-tole').classList.remove('open')">Fermer</button>
-        <button id="dtole-btn-modifier" class="btn-modale btn-modale-vert" style="display:none">Modifier</button>
-        <button id="dtole-btn-sortie"   class="btn-modale btn-modale-rouge" style="display:none">Sortir</button>
-        <button id="dtole-btn-refuser"  class="btn-modale btn-modale-gris"    style="display:none">✘ Refuser</button>
-        <button id="dtole-btn-valider"  class="btn-modale btn-modale-valider" style="display:none">✔ Valider</button>
+        <button id="dtole-btn-valider" class="btn-modale btn-modale-valider">Valider</button>
+        <button id="dtole-btn-refuser" class="btn-modale btn-modale-gris">Refuser</button>
+        <button id="dtole-btn-sortie"  class="btn-modale btn-modale-rouge">Sortir</button>
       </div>
+      <div class="fiche-actions"></div>
     </div>
   </div>
-
-
-
-
-
-
-
 
   <!-- ══════════════════════════════════════════════════════════════
        MODALE 5b — FICHE DÉTAIL PROFILÉ
@@ -2756,30 +2610,9 @@
     <div class="modale modale-lg">
       <div class="modale-titre">Fiche profilé</div>
 
-      <div id="dprofil-dispo" style="margin-bottom:10px"></div>
+      <div class="fv"></div>
 
-      <div id="dprofil-demande-info" style="display:none;margin-bottom:14px;padding:10px 12px;background:#fff8e6;border:1px solid #f0d99a;border-radius:6px">
-        <div style="font-weight:bold;font-size:12px;color:#8a6d1f;margin-bottom:6px;text-transform:uppercase;letter-spacing:.5px">Demande d'attribution en cours</div>
-        <div class="fiche-infos" style="gap:8px">
-          <div class="fiche-info-item">
-            <div class="fiche-info-label">Demandeur</div>
-            <div class="fiche-info-val" id="dprofil-dem-demandeur">—</div>
-          </div>
-          <div class="fiche-info-item">
-            <div class="fiche-info-label">Destination</div>
-            <div class="fiche-info-val" id="dprofil-dem-destination">—</div>
-          </div>
-          <div class="fiche-info-item">
-            <div class="fiche-info-label">Date de demande</div>
-            <div class="fiche-info-val" id="dprofil-dem-date">—</div>
-          </div>
-          <div class="fiche-info-item" style="grid-column:1/-1">
-            <div class="fiche-info-label">Remarque</div>
-            <div class="fiche-info-val" id="dprofil-dem-commentaire">—</div>
-          </div>
-        </div>
-      </div>
-
+      <!-- Formulaire « Modifier » -->
       <div class="fiche-infos">
         <div class="fiche-info-item">
           <div class="fiche-info-label">Type</div>
@@ -2835,21 +2668,6 @@
         </div>
       </div>
 
-      <!-- Schéma masqué, développable -->
-      <button id="dprofil-toggle-schema" type="button" style="display:none; width:100%;
-        background:none; border:1px solid var(--gris-bord); border-radius:3px;
-        padding:7px 12px; cursor:pointer; font-size:12px; color:#555; text-align:left;
-        margin:6px 0 4px;">
-        ▶ Voir schéma et caractéristiques
-      </button>
-      <div id="dprofil-schema" style="display:none; flex-direction:column; gap:10px; margin-bottom:8px;">
-        <div class="detail-svg-zone" id="dprofil-svg-zone" style="height:200px; display:flex; align-items:center; justify-content:center;"></div>
-        <div class="detail-dims-zone" id="dprofil-dims-zone"></div>
-      </div>
-
-      <!-- Historique chargé async -->
-      <div id="dprofil-historique" style="margin-top:4px"></div>
-
       <!-- Zone Utiliser (injectée à la demande) -->
       <div id="dprofil-utiliser-zone" style="display:none">
         <div id="dprofil-ub-info" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px;font-size:12px;"></div>
@@ -2878,15 +2696,14 @@
       </div>
 
       <div class="modale-footer">
-        <button id="dprofil-btn-fermer"      class="btn-modale btn-modale-gris"    onclick="document.getElementById('m-detail-profil').classList.remove('open')">Fermer</button>
-        <button id="dprofil-btn-modifier"    class="btn-modale btn-modale-vert"    style="display:none">Modifier</button>
-        <button id="dprofil-btn-utiliser"    class="btn-modale btn-modale-rouge"   style="display:none">Sortir</button>
-        <button id="dprofil-btn-demander"    class="btn-modale btn-modale-bleu"    style="display:none">Demander</button>
-        <button id="dprofil-btn-annuler"     class="btn-modale btn-modale-gris"    style="display:none">Annuler</button>
-        <button id="dprofil-btn-enregistrer" class="btn-modale btn-modale-vert"    style="display:none">Enregistrer</button>
-        <button id="dprofil-btn-refuser"     class="btn-modale btn-modale-gris"    style="display:none">✘ Refuser</button>
-        <button id="dprofil-btn-valider"     class="btn-modale btn-modale-valider" style="display:none">✔ Valider</button>
+        <button id="dprofil-btn-valider"     class="btn-modale btn-modale-valider">Valider</button>
+        <button id="dprofil-btn-refuser"     class="btn-modale btn-modale-gris">Refuser</button>
+        <button id="dprofil-btn-utiliser"    class="btn-modale btn-modale-rouge">Sortir</button>
+        <button id="dprofil-btn-demander"    class="btn-modale btn-modale-bleu">Demander</button>
+        <button id="dprofil-btn-annuler"     class="btn-modale btn-modale-gris">Annuler</button>
+        <button id="dprofil-btn-enregistrer" class="btn-modale btn-modale-vert">Enregistrer</button>
       </div>
+      <div class="fiche-actions"></div>
     </div>
   </div>
 
@@ -3239,6 +3056,10 @@
   <script src="../auth/auth.js?v=20261222"></script>
   <script src="../js/profils-utils.js?v=20260422"></script>
   <script src="../js/calculs-stock.js?v=20261241"></script>
+  <script src="../js/calculs-debit.js?v=20261226"></script>
+  <script src="../js/calculs-profils.js?v=20261280"></script>
+  <script src="../js/calculs-fiche.js?v=20261280"></script>
+  <script src="../js/fiche.js?v=20261280"></script>
   <script src="../js/sortir.js?v=20261250"></script>
   <script src="../js/calculs-chantiers.js?v=20261250"></script>
   <script src="../js/chantiers.js?v=20261270"></script>
@@ -3246,7 +3067,7 @@
   <script src="../js/calculs-admin.js?v=20261270"></script>
   <script src="../js/messages.js?v=20261272"></script>
   <script src="../js/admin.js?v=20261272"></script>
-  <script src="../js/stock.js?v=20261273"></script>
+  <script src="../js/stock.js?v=20261280"></script>
 
 </body>
 </html>
