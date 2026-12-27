@@ -16,18 +16,18 @@
     return parents.sort((x, y) => x.id.length - y.id.length)[0] || null;
   }
 
-  /** Ce qui a été sorti, puis ce qui reste : [{ q, chantier, reste }] ; vide si rien n'a été sorti. */
+  /** Ce qui a été sorti, puis ce qui reste : [{ q, chantier, reste, ids }] ; vide si rien n'a été sorti. */
   function morceaux(b, barres) {
     const tole = b.categorie === 'tole', sorties = [];
     barres.filter(x => _descend(x.id, b.id) && !x.is_chute && !/-/.test(x.id.slice(b.id.length + 1)))
       .sort((x, y) => x.id.localeCompare(y.id, undefined, { numeric: true }))
       .forEach(x => {
         const chantier = x.chantier_affectation || '', q = _quantite(x), avant = sorties.at(-1);
-        if (tole && avant && avant.chantier === chantier) avant.q += q; else if (q) sorties.push({ q, chantier, reste: false });
+        if (tole && avant && avant.chantier === chantier) { avant.q += q; avant.ids.push(x.id); } else if (q) sorties.push({ q, chantier, reste: false, ids: [x.id] });
       });
     if (!sorties.length) return [];
     const fin = _quantite(b);
-    if (fin) sorties.push(b.statut === 'archivee' ? { q: fin, chantier: b.chantier_affectation || '', reste: false } : { q: fin, chantier: '', reste: true });
+    if (fin) sorties.push(b.statut === 'archivee' ? { q: fin, chantier: b.chantier_affectation || '', reste: false, ids: [b.id] } : { q: fin, chantier: '', reste: true, ids: [b.id] });
     return sorties;
   }
 
@@ -71,7 +71,26 @@
     return [...utiles].sort((x, y) => Date.parse(y.date_operation) - Date.parse(x.date_operation) || (y.id || 0) - (x.id || 0)).map(l => mouvement(l, tole));
   }
 
-  const api = { metres, tolees, origine, morceaux, chutes, mouvement, mouvements };
+  const _instant = v => Date.parse(v) || 0;
+  /** Date de sortie d'un élément archivé : la plus récente de ses dates. */
+  const dateSortie = b => [b.date_modif, b.date_validation, b.date_ajout].reduce((m, v) => _instant(v) > _instant(m) ? v : m, '');
+
+  /**
+   * Archives, les plus récentes d'abord. Les tôles sorties ensemble pour un même chantier font une seule ligne.
+   * → [{ id, q, chantier, date, b }]
+   */
+  function archives(liste) {
+    const lignes = new Map();
+    liste.forEach(b => {
+      const date = dateSortie(b), tole = b.categorie === 'tole', q = _quantite(b);
+      if (tole && !q) return;   // fiche d'origine vidée : ses tôles sont déjà listées
+      const cle = tole ? [b.id.replace(/-\d+$/, ''), b.chantier_affectation, date.slice(0, 16)].join('|') : b.id;
+      if (lignes.has(cle)) lignes.get(cle).q += q; else lignes.set(cle, { id: b.id, q, chantier: b.chantier_affectation || '', date, b });
+    });
+    return [...lignes.values()].sort((x, y) => _instant(y.date) - _instant(x.date) || y.id.localeCompare(x.id, undefined, { numeric: true }));
+  }
+
+  const api = { dateSortie, archives, metres, tolees, origine, morceaux, chutes, mouvement, mouvements };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else racine.CalculsFiche = api;
 })(typeof window !== 'undefined' ? window : globalThis);

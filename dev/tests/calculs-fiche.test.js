@@ -8,7 +8,7 @@ const tole = (id, quantite, x = {}) => ({ id, categorie: 'tole', quantite, statu
 
 test('barre : morceaux sortis puis reste, sans confondre P0001 et P00010', () => {
   const l = [barre('P0001', 6, { statut: 'valide' }), barre('P0001-2', 1.2, { chantier_affectation: 'B' }), barre('P0001-1', 2.4, { chantier_affectation: 'A' }), barre('P00010-1', 9)];
-  assert.deepEqual(F.morceaux(l[0], l), [{ q: 2.4, chantier: 'A', reste: false }, { q: 1.2, chantier: 'B', reste: false }, { q: 6, chantier: '', reste: true }]);
+  assert.deepEqual(F.morceaux(l[0], l), [{ q: 2.4, chantier: 'A', reste: false, ids: ['P0001-1'] }, { q: 1.2, chantier: 'B', reste: false, ids: ['P0001-2'] }, { q: 6, chantier: '', reste: true, ids: ['P0001'] }]);
   assert.deepEqual(F.morceaux(l[1], l), []);
   assert.equal(F.origine(l[1], l).id, 'P0001');
   assert.equal(F.origine(l[0], l), null);
@@ -16,7 +16,7 @@ test('barre : morceaux sortis puis reste, sans confondre P0001 et P00010', () =>
 
 test('barre finie : son dernier morceau garde son chantier', () => {
   const l = [barre('P1', 3, { chantier_affectation: 'C' }), barre('P1-1', 7, { chantier_affectation: 'A' })];
-  assert.deepEqual(F.morceaux(l[0], l).at(-1), { q: 3, chantier: 'C', reste: false });
+  assert.deepEqual(F.morceaux(l[0], l).at(-1), { q: 3, chantier: 'C', reste: false, ids: ['P1'] });
 });
 
 test('tôles : sorties réunies par chantier, chutes à part', () => {
@@ -24,6 +24,12 @@ test('tôles : sorties réunies par chantier, chutes à part', () => {
   assert.deepEqual(F.morceaux(l[0], l).map(m => [m.q, m.chantier]), [[2, 'A'], [1, 'B']]);
   assert.deepEqual(F.chutes(l[0], l).map(x => x.id), ['T1-2-1']);
   assert.equal(F.origine(l[4], l).id, 'T1');
+});
+
+test('archives : récentes d\'abord, tôles sorties ensemble réunies, fiche vidée ignorée', () => {
+  const t = (id, q, c, d) => tole(id, q, { chantier_affectation: c, date_ajout: '2026-01-01', date_validation: d });
+  const l = [barre('P1-1', 2, { date_modif: '2026-12-02T08:00:00Z', date_ajout: '2026-11-01' }), t('T1', 0, 'A', '2026-12-05T10:00:00Z'), t('T1-1', 1, 'A', '2026-12-05T10:00:00Z'), t('T1-2', 1, 'A', '2026-12-05T10:00:00Z'), t('T1-3', 1, 'B', '2026-12-05T10:00:00Z')];
+  assert.deepEqual(F.archives(l).map(x => [x.id, x.q, x.chantier]), [['T1-3', 1, 'B'], ['T1-1', 2, 'A'], ['P1-1', 2, '']]);
 });
 
 test('mouvements en clair', () => {
