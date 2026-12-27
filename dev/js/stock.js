@@ -219,8 +219,6 @@ const Stock = (() => {
 
   let _data      = null;        // { barres, compteur }
   let _sections  = null;        // données de sections.json (pour les modales)
-  let _sectionActive = 'stock';  // 'stock' | 'admin'
-  let _ongletAdmin   = 'stockage';
   let _onglet        = 'accueil';
   let _estVisiteurAnonyme = false; // visiteur "Consulter sans connexion" — accès très restreint
   let _synTab          = 'profils';
@@ -239,6 +237,7 @@ const Stock = (() => {
   let _debits    = [];  // débits de barres (id, nom, chantier, etat, dates), pour le rappel des réservations
   let _lieux     = [...LIEUX_DEFAUT]; // calculés depuis _racks
   let _chantiers    = [];  // { id, nom, numero_affaire, ville } depuis Supabase
+  let _chantiersTermines = [];  // gardés pour leur bilan, absents des listes de choix
   let _fournisseurs = [];  // { id, nom } depuis Supabase
   let _consommables    = [];  // { id, categorie, reference, description, qte, seuil_alerte } depuis Supabase
   let _consoFiltreCat  = '';  // catégorie active du filtre ('' = toutes)
@@ -251,7 +250,6 @@ const Stock = (() => {
   let _planImg   = null;        // image plan (base64), chargée au démarrage depuis Supabase
   let _planPos   = {};          // positions racks sur le plan {rackId:{x,y}}, chargées au démarrage
   let _filtreZone = null;        // { nom, allee } — zone ouverte par QR code
-  let _filtreEnAttente = false; // true quand l'admin clique l'alerte pour voir les en_attente
   const _filtresP = { type: new Set(), desig: new Set(), chantier: new Set(), lieu: new Set(), dispo: new Set(), classe: new Set(), origine: new Set(), fournisseur: new Set() };
   const _filtresT = { type: new Set(), classe: new Set(), epaisseur: new Set(), chantier: new Set(), lieu: new Set(), dispo: new Set() };
   let _filtreActif = null; // { fid, btn } — panneau filtre multi-valeurs actuellement ouvert
@@ -374,7 +372,7 @@ const Stock = (() => {
       } catch(e) { /* garde LIEUX_DEFAUT */ }
       try {
         const rows = await window.SB.lire('chantiers', { order: 'nom' });
-        _chantiers = rows.filter(c => c.actif);
+        _rangerChantiers(rows);
       } catch(e) {}
       try {
         const rows = await window.SB.lire('fournisseurs', { order: 'nom' });
@@ -408,6 +406,7 @@ const Stock = (() => {
     _monterSortir();
     _monterChantiers();
     _monterSuivi();
+    _monterAdmin();
     _initialiserModales();
     _initStickyTop();
 
@@ -688,8 +687,9 @@ const Stock = (() => {
       barres: () => _data.barres, consommables: () => _consommables, nom: _nomGroupe, notif: _notif,
       chantiers: () => _chantiers,
       async creerChantier(c) {
+        _refuserTermine(c.nom);
         await window.SB.inserer('chantiers', { ...c, actif: true });
-        _chantiers = (await window.SB.lire('chantiers', { order: 'nom' })).filter(x => x.actif);
+        _rangerChantiers(await window.SB.lire('chantiers', { order: 'nom' }));
         _majDatalistChantiers();
       },
       chantier: nom => _labelChantier(nom) || nom,
@@ -722,7 +722,7 @@ const Stock = (() => {
     _synTab = 'chantiers';
     Chantiers.monter({
       donnees: () => ({ barres: _data.barres, debits: _debits, demandes: _demandes, mouvements: _consoMouvements, consommables: _consommables }),
-      chantiers: () => _chantiers, nom: _nomGroupe,
+      chantiers: () => _chantiers, termines: () => _chantiersTermines, nom: _nomGroupe,
       kg: b => b.categorie === 'profil' ? _poidsEffectifProfil(b) : b.poids_total_kg || 0,
       fiche: id => _parId(id)?.categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id),
       imprimer: _imprimerBilanChantiers,
@@ -836,7 +836,7 @@ const Stock = (() => {
     const autres = conso ? 0 : Object.entries(f).filter(([cle, set]) => set.size && set !== familles && set !== precis
       && !(cle === 'dispo' && set.size === 1 && set.has('disponible'))).length;
     const z = document.getElementById('stock-puces'), x = z.scrollLeft;
-    z.innerHTML = (_filtreEnAttente ? puce('attente', '', 'À valider ✕', true) : '')
+    z.innerHTML = ''
       + (autres || _filtresOuverts ? puce('filtres', '', autres ? `Filtres (${autres})` : 'Filtres', true) : '')
       + (conso ? '' : puce('dispo', '', 'Disponible', f.dispo.size === 1 && f.dispo.has('disponible')))
       + _famillesAccueil(type).map(([cle, nom]) => puce('famille', cle, nom, familles.has(cle))).join('');
@@ -890,7 +890,6 @@ const Stock = (() => {
       if (!puce) return;
       const f = _filtresOnglet(), id = puce.dataset.id;
       switch (puce.dataset.puce) {
-        case 'attente': return window._clearFiltreAttente();
         case 'filtres': _filtresOuverts = !_filtresOuverts; break;
         case 'dispo': {
           const actif = f.dispo.size === 1 && f.dispo.has('disponible');
@@ -958,7 +957,7 @@ const Stock = (() => {
       liste.sort(([a], [b]) => a.localeCompare(b, 'fr', { numeric: true }));
       if (!_filtreZone) liste.forEach(([, l]) => l.sort((a, b) => (b.longueur_m || b.quantite || 0) - (a.longueur_m || a.quantite || 0)));
     }
-    const deplies = liste.length === 1 || !!_texteStock() || _filtreEnAttente || !!_filtreZone;
+    const deplies = liste.length === 1 || !!_texteStock() || !!_filtreZone;
     if (deplies !== _groupesDeplies) { _groupesDeplies = deplies; _groupesBascules.clear(); }
     const ouvert = g => deplies !== _groupesBascules.has(g), tous = liste.every(([g]) => ouvert(g));
     return `<div class="fiches">${filtres}
@@ -1047,22 +1046,6 @@ const Stock = (() => {
       <strong>📍 ${_e(_filtreZone.nom)}${_filtreZone.allee ? ` · allée ${_e(_filtreZone.allee)}` : ''}</strong>
       ${btn('profils', n.profil, 'profilé')}${btn('toles', n.tole, 'tôle')}
       <button data-zone-fermer>✕ Tout le stock</button>`;
-  }
-
-  /** Ouvre la liste des éléments en attente de validation. */
-  function _traiterAttente() {
-    _filtreZone = null;
-    _activerSectionStock();
-    // Onglets contenant un élément à traiter ; un nouveau clic passe au suivant
-    const aTraiter = [['profils', 'profil'], ['toles', 'tole']].filter(([, cat]) => _data.barres.some(b =>
-      b.categorie === cat && b.statut !== 'archivee' &&
-      (b.statut === 'en_attente' || _demandes.some(d => d.id_barre === b.id)))).map(([o]) => o);
-    const cible = aTraiter.find(o => !(_filtreEnAttente && o === _onglet)) || aTraiter[0] || 'profils';
-    _resetFiltres(cible);
-    _basculerOnglet(cible);
-    _filtreEnAttente = true;
-    _majBadgeAttente();
-    _filtrer();
   }
 
   /* ── Accueil : recherche et alertes ──────────────────────────────── */
@@ -1312,7 +1295,7 @@ const Stock = (() => {
         case 'famille':      return _choisirFamille(id);
         case 'section':      return _choisirFamille(_familleAccueil, id);
         case 'retour-famille': _familleAccueil = ''; return _rendreGuide();
-        case 'attente':      return _traiterAttente();
+        case 'attente':      return _activerSectionAdmin('valider');
         case 'mes-demandes': return _ouvrirMesDemandes();
         case 'zone':         return _ouvrirZone(_racks.find(r => r.id === id));
         case 'seuil': {
@@ -1337,10 +1320,6 @@ const Stock = (() => {
     const { type, desig, chantier, lieu, dispo, classe, origine, fournisseur } = _filtresP;
     const texte = _val('p-recherche').toLowerCase().trim();
     return source.filter(b => {
-      if (_filtreEnAttente) {
-        const aDemande = _demandes.some(d => d.id_barre === b.id);
-        if (b.statut !== 'en_attente' && !aDemande) return false;
-      }
       if (type.size       && !type.has(b.section_type))             return false;
       if (desig.size      && !desig.has(b.designation))             return false;
       if (chantier.size   && !chantier.has(b.chantier_affectation)) return false;
@@ -1362,10 +1341,6 @@ const Stock = (() => {
     const { type, classe, epaisseur, chantier, lieu, dispo } = _filtresT;
     const texte = _val('t-recherche').toLowerCase().trim();
     return source.filter(b => {
-      if (_filtreEnAttente) {
-        const aDemande = _demandes.some(d => d.id_barre === b.id);
-        if (b.statut !== 'en_attente' && !aDemande) return false;
-      }
       if (type.size      && !type.has(b.type_tole))                return false;
       if (classe.size    && !classe.has(b.classe_acier))           return false;
       if (epaisseur.size && !epaisseur.has(String(b.epaisseur_mm))) return false;
@@ -2658,8 +2633,6 @@ ${sections}
     _onglet = onglet;
     _tri    = { col: null, ordre: 'asc' };
 
-    _filtreEnAttente = false;
-    _majBadgeAttente();
     if (!['profils', 'toles'].includes(onglet)) _filtreZone = null;
 
     document.querySelectorAll('#section-stock .sous-onglet').forEach(b => {
@@ -2742,14 +2715,10 @@ ${sections}
       Object.values(_filtresP).forEach(s => s.clear());
       const el = document.getElementById('p-recherche');
       if (el) el.value = '';
-      _filtreEnAttente = false;
-      _majBadgeAttente();
     } else if (onglet === 'toles') {
       Object.values(_filtresT).forEach(s => s.clear());
       const el = document.getElementById('t-recherche');
       if (el) el.value = '';
-      _filtreEnAttente = false;
-      _majBadgeAttente();
     } else if (onglet === 'archivees') {
       ['a-type','a-desig','a-epaisseur','a-type-tole','a-chantier','a-recherche'].forEach(id => {
         const el = document.getElementById(id); if (el) el.value = '';
@@ -2762,18 +2731,6 @@ ${sections}
       document.querySelectorAll('.conso-cat-btn').forEach(b => b.classList.toggle('actif', b.dataset.consoCat === ''));
     }
   }
-
-  function _majBadgeAttente() {
-    document.querySelectorAll('.badge-filtre-attente').forEach(badge => {
-      badge.style.display = _filtreEnAttente ? 'inline-flex' : 'none';
-    });
-  }
-
-  window._clearFiltreAttente = function() {
-    _filtreEnAttente = false;
-    _majBadgeAttente();
-    _filtrer();
-  };
 
   /* ──────────────────────────────────────────────────────────────
      PANNEAU FILTRE MULTI-VALEURS (checkbox dropdown)
@@ -2938,6 +2895,7 @@ ${sections}
       Navigation.compter(Auth.hasRight('can_validate') ? nb : _mesDemandesActives().length);
     }
     _majBanniereMesDemandes();
+    Admin.rafraichir();
   }
 
   /* ──────────────────────────────────────────────────────────────
@@ -3247,11 +3205,11 @@ ${sections}
 
     // Bannière admin : clic pour ouvrir le panneau modifications récentes
     document.getElementById('stock-alerte-attente')?.addEventListener('click', () => {
-      _activerSectionAdmin('recents');
+      _activerSectionAdmin('journal');
     });
 
-    // Bannière demandes : clic pour basculer sur Profilés filtré sur les en_attente
-    document.getElementById('stock-alerte-demandes')?.addEventListener('click', _traiterAttente);
+    // Bannière demandes : clic pour ouvrir Administration → À valider
+    document.getElementById('stock-alerte-demandes')?.addEventListener('click', () => _activerSectionAdmin('valider'));
     _attacherAccueil();
 
     // Bannière personnelle : mes demandes traitées
@@ -3548,13 +3506,6 @@ ${sections}
       _filtreZone = null;
       window.history.replaceState(null, '', window.location.pathname);
       _filtrer();
-    });
-    document.getElementById('btn-etiquettes-zones')?.addEventListener('click', () =>
-      _imprimerEtiquettes([..._racks].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { numeric: true })).map(r => ({ rack: r, allee: '' }))));
-    document.getElementById('admin-racks-liste')?.addEventListener('click', e => {
-      const rack = _racks.find(r => r.id === e.target.closest('[data-rack-qr]')?.dataset.rackQr);
-      if (rack) _imprimerEtiquettes([{ rack, allee: '' },
-        ...(rack.nb_allees > 1 ? Array.from({ length: rack.nb_allees }, (_, i) => ({ rack, allee: _labelAllee(i) })) : [])]);
     });
     document.getElementById('btn-sel-sortir')?.addEventListener('click', () => { if (Sortir.ajouter([..._selectionIds])) _basculerOnglet('sortir'); });
     document.getElementById('btn-sorties-toles')?.addEventListener('click', () => _basculerOnglet('sortir'));
@@ -3901,11 +3852,7 @@ ${sections}
       if (btnConfirmer) btnConfirmer.addEventListener('click', _confirmerImport);
     }
 
-    _attacherAdminStockage();
     _attacherAdminPlan();
-    _attacherAdminChantiers();
-    _attacherAdminFournisseurs();
-    _attacherNavAdmin();
 
     // ── Modale modification — dispo ↔ chantier ────────────────────
     const mModAff = document.getElementById('m-modification');
@@ -3946,10 +3893,12 @@ ${sections}
         const affaire = inpAffaireNouv?.value?.trim() || null;
         const ville   = inpVilleNouv?.value?.trim()   || null;
         if (!nom) return;
-        const res = await window.SB.inserer('chantiers', { nom, numero_affaire: affaire, ville, actif: true });
-        if (res?.error) { alert('Erreur création chantier : ' + res.error.message); return; }
+        try {
+          _refuserTermine(nom);
+          await window.SB.inserer('chantiers', { nom, numero_affaire: affaire, ville, actif: true });
+        } catch (err) { alert(err.message); return; }
         const rows = await window.SB.lire('chantiers', { order: 'nom' });
-        _chantiers = rows.filter(c => c.actif);
+        _rangerChantiers(rows);
         _majDatalistChantiers();
         _peuplerSelectAffectation(inpAff, nom);
         if (formNouv) formNouv.style.display = 'none';
@@ -7583,6 +7532,17 @@ ${sections}
     return `${rack} - ${allee}${etage}`;
   }
 
+  function _rangerChantiers(rows) {
+    _chantiers = rows.filter(c => c.actif);
+    _chantiersTermines = rows.filter(c => !c.actif);
+  }
+
+  const _termine = nom => CalculsAdmin.doublon(_chantiersTermines, nom);
+
+  function _refuserTermine(nom) {
+    if (_termine(nom)) throw new Error(`Le chantier « ${nom} » est terminé. Un administrateur peut le rouvrir dans Administration → Chantiers.`);
+  }
+
   function _majDatalistChantiers() {
     const dl = document.getElementById('dl-chantiers');
     if (!dl) return;
@@ -7610,6 +7570,8 @@ ${sections}
       c.nom === valeur || [c.numero_affaire, c.ville, c.nom].filter(Boolean).join(' — ') === valeur
     );
     if (match) return match.nom;
+    const termine = _termine(valeur);
+    if (termine) return termine.nom;   // pas de doublon
 
     try {
       const nouveau = await window.SB.inserer('chantiers', { nom: valeur, numero_affaire: null, ville: null, actif: true });
@@ -7755,9 +7717,10 @@ ${sections}
       const ville   = inpVille.value.trim() || null;
       if (!nom) return;
       try {
+        _refuserTermine(nom);
         await window.SB.inserer('chantiers', { nom, numero_affaire: affaire, ville, actif: true });
         const rows = await window.SB.lire('chantiers', { order: 'nom' });
-        _chantiers = rows.filter(c => c.actif);
+        _rangerChantiers(rows);
         _majDatalistChantiers();
         _monterPickerChantier(wrap, selectId, nom);
       } catch (err) {
@@ -9362,6 +9325,7 @@ ${sections}
     });
 
     document.getElementById('admin-plan-clear')?.addEventListener('click', async () => {
+      if (!confirm('Effacer le plan et la position de toutes les zones ?')) return;
       _planImg = null;
       _planPos = {};
       _setStatus('⏳ Suppression…');
@@ -10141,12 +10105,12 @@ ${sections}
       const tables = {};
       for (const m of selection) {
         // Une table illisible interrompt tout : une sauvegarde incomplète passerait pour complète
-        tables[m.id] = await window.SB.lire(m.table || m.id, { limit: 100000 });
+        tables[m.id] = await window.SB.lireTout(m.table || m.id, m.pk);
 
         // Historique lié — toujours inclus avec son stock, jamais sélectionnable seul
         if (m.historiqueId) {
           const hMeta = _TABLES_META.find(x => x.id === m.historiqueId);
-          const hist  = await window.SB.lire(hMeta.table, { limit: 100000 });
+          const hist  = await window.SB.lireTout(hMeta.table, hMeta.pk);
           tables[hMeta.id] = hMeta.prefixeBarre
             ? hist.filter(r => r.barre_id?.startsWith(hMeta.prefixeBarre))
             : hist;
@@ -10161,11 +10125,14 @@ ${sections}
       URL.revokeObjectURL(url);
       const total = Object.values(tables).reduce((s, t) => s + t.length, 0);
       _notif(`Sauvegarde téléchargée — ${total} enregistrement(s)`, 'succes');
+      if (selection.length < _TABLES_META.filter(m => m.chkBkp).length) return false;   // partielle : ne compte pas comme dernière sauvegarde
+      await window.SB.sauvegarderConfig('derniere_sauvegarde', backup.date).catch(e => console.warn('[Backup] Date non enregistrée :', e));
+      return true;
     } catch(e) {
       _notif('Sauvegarde annulée — données illisibles, réessayez', 'erreur');
       console.error('[Backup] Erreur :', e);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '⬇ Télécharger la sauvegarde'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Télécharger la sauvegarde'; }
     }
   }
 
@@ -10188,7 +10155,7 @@ ${sections}
         let total = arr.length;
         if (meta?.historiqueId && backup.tables[meta.historiqueId]) total += backup.tables[meta.historiqueId].length;
         return `<tr>
-          <td><label class="backup-chk-item" style="margin:0">
+          <td><label class="ad-case">
             <input type="checkbox" class="chk-rst-table" data-table="${_e(t)}" checked>
             <strong>${_e(label)}</strong>
           </label></td>
@@ -10207,7 +10174,7 @@ ${sections}
         <p style="color:#c0392b;font-size:13px;margin-bottom:12px">
           ⚠ Les enregistrements des tables cochées seront écrasés. Action irréversible.
         </p>
-        <button id="btn-backup-confirmer" class="btn-action btn-rouge">Restaurer la sélection</button>`;
+        <button id="btn-backup-confirmer" class="ch-bouton rouge ad-large">Restaurer la sélection</button>`;
       document.getElementById('btn-backup-confirmer').onclick = () => {
         const choix = [...zone.querySelectorAll('.chk-rst-table:checked')].map(c => c.dataset.table);
         if (!choix.length) { _notif('Sélectionnez au moins une table', 'alerte'); return; }
@@ -10292,7 +10259,7 @@ ${sections}
       setTimeout(() => window.location.reload(), 2000);
     } else {
       _notif(`Remise à zéro partielle — ${erreurs} erreur(s)`, 'alerte');
-      if (btn) { btn.disabled = false; btn.textContent = '⚠ Supprimer la sélection'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Effacer'; }
     }
   }
 
@@ -10300,740 +10267,117 @@ ${sections}
      NAVIGATION STOCK ↔ ADMINISTRATION
      ────────────────────────────────────────────────────────────── */
 
-  function _activerSectionAdmin(onglet = _ongletAdmin) {
-    _ongletAdmin = onglet;
-    _sectionActive = 'admin';
-
+  /** @param {string} [page] rubrique à ouvrir, sinon le sommaire */
+  function _activerSectionAdmin(page) {
     document.getElementById('section-stock')?.style.setProperty('display', 'none');
     document.getElementById('section-admin')?.style.setProperty('display', 'block');
-
+    document.body.classList.remove('sur-accueil');
+    document.body.classList.add('sur-admin');
     Navigation.activer('admin');
-
-    // Activer sous-onglet admin
-    _activerOngletAdmin(onglet);
+    Admin.ouvrir(page);
   }
 
   function _activerSectionStock() {
-    _sectionActive = 'stock';
+    document.body.classList.remove('sur-admin');
     document.getElementById('section-stock')?.style.setProperty('display', 'block');
     document.getElementById('section-admin')?.style.setProperty('display', 'none');
 
     Navigation.activer(_entree(_onglet));
   }
 
-  function _activerOngletAdmin(onglet) {
-    _ongletAdmin = onglet;
-    document.querySelectorAll('#section-admin .sous-onglet').forEach(btn => {
-      btn.classList.toggle('actif', btn.dataset.adminOnglet === onglet);
-    });
-    document.querySelectorAll('.admin-panel').forEach(p => p.style.display = 'none');
-    const panel = document.getElementById(`admin-panel-${onglet}`);
-    if (panel) panel.style.display = 'block';
+  /* ── Administration (js/admin.js) ────────────────────────────────── */
 
-    if (onglet === 'stockage')     { _rendreRacks(); _rendreAdminPlan(); }
-    if (onglet === 'chantiers')    _rendreChantiers();
-    if (onglet === 'fournisseurs') { _rendreFournisseurs(); _rendreMailAchats(); }
-    if (onglet === 'comptes' && typeof chargerUsers === 'function') chargerUsers();
-    if (onglet === 'sauvegarde') {
-      const btnExp = document.getElementById('btn-backup-export');
-      if (btnExp) btnExp.onclick = _exporterSauvegarde;
-      const inputFile = document.getElementById('input-backup-file');
-      if (inputFile) inputFile.onchange = _lireFichierBackup;
-      const btnReset = document.getElementById('btn-reset-stock');
-      if (btnReset) btnReset.onclick = () => {
-        const sel = _tablesSelectionnees('chkRaz');
-        if (!sel.length) { _notif('Cochez au moins un élément à supprimer', 'alerte'); return; }
-        const noms = sel.map(m => m.label).join(', ');
-        if (!confirm(`Supprimer définitivement : ${noms} ?\n\nCette action est IRRÉVERSIBLE.`)) return;
-        if (!confirm('Dernière confirmation — procéder à la suppression ?')) return;
-        _remiseAZero();
-      };
-      const zone = document.getElementById('reset-resultat');
-      if (zone) zone.style.display = 'none';
-    }
-    if (onglet === 'recents')      _rendreRecents();
+  /** Reporte un renommage dans les tables qui citent l'ancien nom : [[table, colonne], …]. */
+  const _propager = (cibles, ancien, nouveau) => Promise.all(cibles.map(([table, colonne]) => window.SB.mettreAJourFiltre(table, colonne, ancien, { [colonne]: nouveau })));
+
+  async function _relireChantiers() {
+    _rangerChantiers(await window.SB.lire('chantiers', { order: 'nom' }));
+    _majDatalistChantiers();
   }
 
-  let _recentsPeriode     = '24h';
-  let _recentsTriCol      = 'date';
-  let _recentsTriDir      = 'desc';
-  let _recentsFiltreType  = '';
-  let _recentsFiltreTexte = '';
-  let _recentsFiltreOp    = '';
-  let _recentsItemsAll    = [];
-  let _recentsDernOps     = {};
-
-  const _RECENTS_OP = {
-    ENTREE:       { label: 'Ajout',        color: '#27ae60' },
-    MODIFICATION: { label: 'Modification', color: '#e67e22' },
-    SORTIE:       { label: 'Utilisation',  color: '#2980b9' },
-    ARCHIVAGE:    { label: 'Archivage',    color: '#8e44ad' },
-    AFFECTATION:  { label: 'Affectation',  color: '#16a085' },
-    RETOUR:       { label: 'Retour stock', color: '#27ae60' },
-    VALIDATION:   { label: 'Validation',   color: '#27ae60' },
-  };
-
-  async function _rendreRecents() {
-    const contenu = document.getElementById('recents-contenu');
-    if (!contenu) return;
-
-    _recentsVuLe = Date.now();
-    try { localStorage.setItem('lbf_recents_vu_le', String(_recentsVuLe)); } catch {}
-    _majBanniereRecents();
-
-    document.querySelectorAll('[data-recents-periode]').forEach(btn => {
-      btn.classList.toggle('actif', btn.dataset.recentsPeriode === _recentsPeriode);
-      btn.onclick = () => { _recentsPeriode = btn.dataset.recentsPeriode; _rendreRecents(); };
-    });
-
-    const durees = { '24h': 1, '7j': 7, '30j': 30 };
-    const jours  = durees[_recentsPeriode];
-    const limite = jours ? Date.now() - jours * 24 * 60 * 60 * 1000 : 0;
-    const _tsRef = b => new Date(b.date_modif || b.date_ajout || 0).getTime();
-
-    _recentsItemsAll = (_data?.barres || []).filter(b => _tsRef(b) >= limite);
-
-    contenu.innerHTML = '<div style="padding:16px;color:#aaa;font-style:italic">Chargement…</div>';
-
-    try {
-      _recentsDernOps = await window.SB.derniereOpParBarres(_recentsItemsAll.map(b => b.id));
-    } catch(e) { _recentsDernOps = {}; }
-
-    // Construit la toolbar avec les valeurs uniques issues des données chargées
-    const typesPresents = [...new Set(
-      _recentsItemsAll.map(b => {
-        const d = _recentsDernOps[b.id];
-        return d?.type_operation || (b.date_modif ? 'MODIFICATION' : 'ENTREE');
-      })
-    )].sort();
-    const opsPresents = [...new Set(
-      _recentsItemsAll.map(b => {
-        const d = _recentsDernOps[b.id];
-        return d?.operateur || b.modifie_par || b.ajoute_par || '';
-      }).filter(Boolean)
-    )].sort();
-
-    contenu.innerHTML = `
-      <div class="recents-toolbar">
-        <input id="recents-rech" type="text" class="recents-input" placeholder="🔍 ID ou désignation…"
-               value="${_e(_recentsFiltreTexte)}" autocomplete="off">
-        <select id="recents-type" class="recents-sel">
-          <option value="">Toutes opérations</option>
-          ${typesPresents.map(t => `<option value="${_e(t)}"${_recentsFiltreType === t ? ' selected' : ''}>${_e(_RECENTS_OP[t]?.label || t)}</option>`).join('')}
-        </select>
-        <select id="recents-op" class="recents-sel">
-          <option value="">Tous utilisateurs</option>
-          ${opsPresents.map(o => `<option value="${_e(o)}"${_recentsFiltreOp === o ? ' selected' : ''}>${_e(o)}</option>`).join('')}
-        </select>
-      </div>
-      <div id="recents-table-zone"></div>`;
-
-    document.getElementById('recents-rech')?.addEventListener('input', e => {
-      _recentsFiltreTexte = e.target.value;
-      _actualiserTableauRecents();
-    });
-    document.getElementById('recents-type')?.addEventListener('change', e => {
-      _recentsFiltreType = e.target.value;
-      _actualiserTableauRecents();
-    });
-    document.getElementById('recents-op')?.addEventListener('change', e => {
-      _recentsFiltreOp = e.target.value;
-      _actualiserTableauRecents();
-    });
-
-    _actualiserTableauRecents();
-  }
-
-  function _actualiserTableauRecents() {
-    const zone = document.getElementById('recents-table-zone');
-    if (!zone) return;
-
-    const _tsRef = b => {
-      const d = _recentsDernOps[b.id];
-      return new Date(d?.date_operation || b.date_modif || b.date_ajout || 0).getTime();
-    };
-    const _opType = b => {
-      const d = _recentsDernOps[b.id];
-      return d?.type_operation || (b.date_modif ? 'MODIFICATION' : 'ENTREE');
-    };
-    const _par = b => {
-      const d = _recentsDernOps[b.id];
-      return (d?.operateur || b.modifie_par || b.ajoute_par || '—').toLowerCase();
-    };
-    const _desigBrut = b => b.categorie === 'profil'
-      ? `${b.section_type || ''} ${b.designation || ''}`.trim()
-      : `${b.epaisseur_mm}mm ${b.type_tole || ''} ${b.largeur_mm}×${b.longueur_mm}`;
-
-    let items = _recentsItemsAll.slice();
-
-    if (_recentsFiltreType)  items = items.filter(b => _opType(b) === _recentsFiltreType);
-    if (_recentsFiltreOp)    items = items.filter(b => _par(b) === _recentsFiltreOp.toLowerCase());
-    if (_recentsFiltreTexte) {
-      const q = _recentsFiltreTexte.toLowerCase();
-      items = items.filter(b => b.id.toLowerCase().includes(q) || _desigBrut(b).toLowerCase().includes(q));
-    }
-
-    items.sort((a, b) => {
-      let va, vb;
-      switch (_recentsTriCol) {
-        case 'id':    va = a.id;          vb = b.id;          break;
-        case 'desig': va = _desigBrut(a); vb = _desigBrut(b); break;
-        case 'par':   va = _par(a);       vb = _par(b);       break;
-        default:      va = _tsRef(a);     vb = _tsRef(b);     break;
-      }
-      if (va < vb) return _recentsTriDir === 'asc' ? -1 : 1;
-      if (va > vb) return _recentsTriDir === 'asc' ?  1 : -1;
-      return 0;
-    });
-
-    zone.innerHTML = _htmlRecents(items, _recentsDernOps);
-
-    zone.querySelectorAll('th[data-recents-tri]').forEach(th => {
-      th.addEventListener('click', () => {
-        const col = th.dataset.recentsTri;
-        if (_recentsTriCol === col) {
-          _recentsTriDir = _recentsTriDir === 'asc' ? 'desc' : 'asc';
-        } else {
-          _recentsTriCol = col;
-          _recentsTriDir = col === 'date' ? 'desc' : 'asc';
-        }
-        _actualiserTableauRecents();
-      });
-    });
-  }
-
-  function _htmlRecents(items, dernOps = {}) {
-    const _ind = col => {
-      if (_recentsTriCol !== col) return '<span class="tri-ind">↕</span>';
-      return `<span class="tri-ind">${_recentsTriDir === 'asc' ? '↑' : '↓'}</span>`;
-    };
-
-    if (!items.length) {
-      return `<div style="padding:24px;color:#aaa;font-style:italic">Aucun résultat pour ces filtres.</div>`;
-    }
-
-    let h = `<table class="hist-table">
-      <thead><tr>
-        <th data-recents-tri="id">ID ${_ind('id')}</th>
-        <th data-recents-tri="desig">Désignation ${_ind('desig')}</th>
-        <th>Modification</th>
-        <th data-recents-tri="date">Date ${_ind('date')}</th>
-        <th data-recents-tri="par">Par ${_ind('par')}</th>
-        <th></th>
-      </tr></thead><tbody>`;
-
-    items.forEach(b => {
-      const dernH   = dernOps[b.id];
-      const dateAff = _fmtDateHeure(dernH?.date_operation || b.date_modif || b.date_ajout);
-      const opType  = dernH?.type_operation || (b.date_modif ? 'MODIFICATION' : 'ENTREE');
-      const opInfo  = _RECENTS_OP[opType] || { label: opType, color: '#666' };
-      const par     = _e(dernH?.operateur || b.modifie_par || b.ajoute_par || '—');
-
-      const desig = b.categorie === 'profil'
-        ? `${_e(b.section_type || '')} ${_e(b.designation || '')}`
-        : `${_e(String(b.epaisseur_mm))} mm ${_e(_LABEL_TYPE_TOLE[b.type_tole] || b.type_tole || '')} ${_e(String(b.largeur_mm))}×${_e(String(b.longueur_mm))}`;
-
-      const opBadge = `<span style="color:${opInfo.color};font-weight:bold;font-size:11px">${_e(opInfo.label)}</span>`;
-      const commentLigne = dernH?.commentaire
-        ? `<div style="font-size:11px;color:#555;margin-top:2px">${_e(dernH.commentaire)}</div>`
-        : '';
-      let avApresLigne = '';
-      const av = dernH?.longueur_avant_m != null ? parseFloat(dernH.longueur_avant_m) : null;
-      const ap = dernH?.longueur_apres_m != null ? parseFloat(dernH.longueur_apres_m) : null;
-      if (av !== null && ap !== null && av !== ap) {
-        const u = b.categorie === 'profil' ? ' m' : ' pcs';
-        avApresLigne = `<div style="font-size:11px;color:#888;margin-top:2px">${av.toFixed(2)}${u} → ${ap.toFixed(2)}${u}</div>`;
-      }
-      const detailsLigne = _htmlDetailsLignes(dernH?.details);
-
-      const btnHist = b.categorie === 'tole'
-        ? `<button class="btn-ligne" onclick="Stock.ouvrirHistoriqueTole('${_e(b.id)}')" title="Historique">📋</button>`
-        : `<button class="btn-ligne" onclick="Stock.ouvrirHistoriqueBarre('${_e(b.id)}')" title="Historique">📋</button>`;
-
-      h += `<tr>
-        <td><span style="font-family:monospace;font-size:12px">${_e(b.id)}</span></td>
-        <td>${desig}</td>
-        <td>${opBadge}${commentLigne}${avApresLigne}${detailsLigne}</td>
-        <td style="white-space:nowrap">${_e(dateAff)}</td>
-        <td>${par}</td>
-        <td>${btnHist}</td>
-      </tr>`;
-    });
-
-    return h + `</tbody></table>
-      <div style="margin-top:8px;font-size:12px;color:#aaa;text-align:right">${items.length} résultat(s)</div>`;
-  }
-
-  function _attacherNavAdmin() {
-    document.querySelectorAll('#section-admin .sous-onglet').forEach(btn => {
-      btn.addEventListener('click', () => _activerOngletAdmin(btn.dataset.adminOnglet));
-    });
-  }
-
-  /* ──────────────────────────────────────────────────────────────
-     ADMIN STOCKAGE
-     ────────────────────────────────────────────────────────────── */
-
-  function ouvrirAdminStockage() {
-    _activerSectionAdmin('stockage');
-  }
-
-  /** Adresse du service achat, utilisée par la commande du calcul tôles. */
-  async function _rendreMailAchats() {
-    const champ = document.getElementById('admin-mail-achats'), btn = document.getElementById('admin-btn-mail-achats');
-    btn.onclick = async () => {
-      const adresse = champ.value.trim();
-      if (!champ.checkValidity()) return _notif('Adresse mail invalide', 'erreur');
-      btn.disabled = true;
-      try { await window.SB.sauvegarderConfig('mail_achats', adresse || null); _notif('Adresse du service achat enregistrée', 'succes'); }
-      catch (err) { console.error('[Admin]', err); _notif('Adresse non enregistrée : réessayez', 'erreur'); }
-      finally { btn.disabled = false; }
-    };
-    try { champ.value = await window.SB.lireConfig('mail_achats') || ''; }
-    catch (err) { console.error('[Admin]', err); _notif('Adresse du service achat illisible', 'alerte'); }
-  }
-
-  function _rendreRacks() {
-    const zone = document.getElementById('admin-racks-liste');
-    if (!zone) return;
-    if (!_racks.length) {
-      zone.innerHTML = '<div class="admin-ref-vide">Aucune zone configurée</div>';
-      return;
-    }
-    const sorted = [..._racks].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }));
-    zone.innerHTML = `
-      <table class="admin-rack-table">
-        <thead><tr>
-          <th>Zone</th><th>Allées</th><th>Étages</th><th>Emplacements</th><th></th>
-        </tr></thead>
-        <tbody>
-          ${sorted.map(r => {
-            const plat = !r.nb_allees || !r.nb_etages;
-            const nb = plat ? 0 : r.nb_allees * r.nb_etages;
-            const alleeLabel = plat ? '—' : `A – ${_e(_labelAllee(r.nb_allees - 1))} (${r.nb_allees})`;
-            const etageLabel = plat ? '—' : `1 – ${r.nb_etages}`;
-            return `<tr data-rack-row="${_e(r.id)}">
-              <td><strong>${_e(r.nom)}</strong></td>
-              <td>${alleeLabel}</td>
-              <td>${etageLabel}</td>
-              <td style="color:#888;font-size:12px">${plat ? 'Zone plate' : `${nb} emplacement${nb > 1 ? 's' : ''}`}</td>
-              <td class="admin-ch-actions">
-                <button class="admin-rack-qr" data-rack-qr="${_e(r.id)}" title="Étiquettes QR : la zone${r.nb_allees > 1 ? ' et chaque allée' : ''}">QR</button>
-                <button class="admin-ref-edit" data-rack-id="${_e(r.id)}" title="Modifier">✎</button>
-                <button class="admin-ref-del" data-rack-id="${_e(r.id)}" data-nom="${_e(r.nom)}" title="Supprimer">✕</button>
-              </td>
-            </tr>
-            <tr class="admin-ch-edit-row" data-rack-edit="${_e(r.id)}" style="display:none">
-              <td colspan="5">
-                <div class="admin-ch-edit-form">
-                  <input class="admin-input-sm" data-rack-field="nom" placeholder="Nom de la zone" value="${_e(r.nom)}" style="flex:2">
-                  <input class="admin-input-sm" data-rack-field="nb_allees" type="number" min="0" placeholder="Allées" value="${r.nb_allees ?? ''}" style="width:70px;flex:none">
-                  <input class="admin-input-sm" data-rack-field="nb_etages" type="number" min="0" placeholder="Étages" value="${r.nb_etages ?? ''}" style="width:70px;flex:none">
-                  <button class="btn-sm btn-valider" data-rack-save="${_e(r.id)}">Enregistrer</button>
-                  <button class="btn-sm btn-annuler" data-rack-cancel="${_e(r.id)}">Annuler</button>
-                </div>
-              </td>
-            </tr>`;
-          }).join('')}
-        </tbody>
-      </table>`;
-  }
-
-  async function _adminModifierRack(id) {
-    const editRow = document.querySelector(`[data-rack-edit="${id}"]`);
-    if (!editRow) return;
-    const nom = editRow.querySelector('[data-rack-field="nom"]')?.value?.trim();
-    const na  = parseInt(editRow.querySelector('[data-rack-field="nb_allees"]')?.value) || 0;
-    const ne  = parseInt(editRow.querySelector('[data-rack-field="nb_etages"]')?.value) || 0;
-    if (!nom) { _notif('Le nom est requis', 'alerte'); return; }
-    if (na > 0 && ne < 1) { _notif('Étages : minimum 1', 'alerte'); return; }
-    const ancienRack = _racks.find(r => r.id === id);
-    try {
-      await window.SB.mettreAJour('racks', id, { nom, nb_allees: na, nb_etages: na === 0 ? 0 : ne });
-      // Cascade : renommer les lieux dans le stock
-      if (ancienRack && ancienRack.nom !== nom) {
-        const ancienLieux = _lieuxDuRack(ancienRack);
-        const nouveauRack = { ...ancienRack, nom, nb_allees: na, nb_etages: na === 0 ? 0 : ne };
-        const nouveauxLieux = _lieuxDuRack(nouveauRack);
-        await Promise.all(ancienLieux.flatMap((ancienLieu, i) => {
-          const nouveauLieu = nouveauxLieux[i] ?? nouveauxLieux[0];
-          return [
-            window.SB.mettreAJourFiltre('stock', 'lieu_stockage', ancienLieu, { lieu_stockage: nouveauLieu }),
-            window.SB.mettreAJourFiltre('stock_toles', 'lieu_stockage', ancienLieu, { lieu_stockage: nouveauLieu }),
-          ];
-        }));
-        const mapLieux = Object.fromEntries(ancienLieux.map((l, i) => [l, nouveauxLieux[i] ?? nouveauxLieux[0]]));
-        _data.barres.forEach(b => { if (mapLieux[b.lieu_stockage]) b.lieu_stockage = mapLieux[b.lieu_stockage]; });
+  async function _enregistrerChantier(c, valeurs) {
+    if (!c) await window.SB.inserer('chantiers', { ...valeurs, actif: true });
+    else {
+      await window.SB.mettreAJour('chantiers', c.id, valeurs);
+      if (c.nom !== valeurs.nom) {
+        await _propager([['stock', 'chantier_origine'], ['stock', 'chantier_affectation'], ['stock_toles', 'chantier_origine'], ['stock_toles', 'chantier_affectation'],
+          ['demandes', 'chantier_demande'], ['debits', 'chantier'], ['consommables_mouvements', 'chantier']], c.nom, valeurs.nom);
+        [..._data.barres, ..._demandes, ..._demandesToutes, ..._debits, ..._consoMouvements].forEach(x =>
+          ['chantier_origine', 'chantier_affectation', 'chantier_demande', 'chantier'].forEach(k => { if (x[k] === c.nom) x[k] = valeurs.nom; }));
         _filtrer();
       }
-      const rows = await window.SB.lire('racks', { order: 'created_at' });
-      _racks = rows.filter(r => r.actif);
-      _lieux = _majLieux();
-      _rendreRacks();
-      _notif('Zone modifiée' + (ancienRack && ancienRack.nom !== nom ? ' et propagée dans le stock' : ''), 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
+    }
+    await _relireChantiers();
+    return c ? 'Chantier modifié' : 'Chantier ajouté';
   }
 
-  function _aperçuRack(nom, nbAllees, nbEtages) {
-    if (!nom) return '';
-    if (!nbAllees || !nbEtages) return `${nom} (zone plate, sans allée ni étage)`;
-    const ex = [];
-    outer: for (let a = 0; a < nbAllees; a++) {
-      for (let e = 1; e <= nbEtages; e++) {
-        ex.push(`${nom} - ${_labelAllee(a)}${e}`);
-        if (ex.length >= 4) break outer;
+  async function _relireZones() {
+    _racks = (await window.SB.lire('racks', { order: 'created_at' })).filter(r => r.actif);
+    _lieux = _majLieux();
+  }
+
+  async function _enregistrerZone(z, valeurs) {
+    if (!z) await window.SB.inserer('racks', { ...valeurs, actif: true });
+    else {
+      await window.SB.mettreAJour('racks', z.id, valeurs);
+      if (z.nom !== valeurs.nom) {
+        const lieux = new Map(CalculsAdmin.lieuxRenommes(z, valeurs.nom, _data.barres));
+        await Promise.all([...lieux].map(([ancien, nouveau]) => _propager([['stock', 'lieu_stockage'], ['stock_toles', 'lieu_stockage']], ancien, nouveau)));
+        _data.barres.forEach(b => { if (lieux.has(b.lieu_stockage)) b.lieu_stockage = lieux.get(b.lieu_stockage); });
+        _filtrer();
       }
     }
-    const total = nbAllees * nbEtages;
-    return ex.join(', ') + (total > 4 ? ` … (${total} au total)` : '');
+    await _relireZones();
+    return z ? 'Zone modifiée' : 'Zone ajoutée';
   }
 
-  function _majAperçuRack() {
-    const m   = document.getElementById('admin-panel-stockage');
-    const nom = m?.querySelector('#admin-rack-nom')?.value?.trim() || '';
-    const na  = parseInt(m?.querySelector('#admin-rack-allees')?.value) || 0;
-    const ne  = parseInt(m?.querySelector('#admin-rack-etages')?.value) || 0;
-    const el  = m?.querySelector('#admin-rack-apercu');
-    if (el) el.textContent = _aperçuRack(nom, na, ne);
+  async function _relireFournisseurs() {
+    _fournisseurs = (await window.SB.lire('fournisseurs', { order: 'nom' })).filter(f => f.actif);
   }
 
-  async function _adminAjouterRack() {
-    const m   = document.getElementById('admin-panel-stockage');
-    const nom = m?.querySelector('#admin-rack-nom')?.value?.trim();
-    const na  = parseInt(m?.querySelector('#admin-rack-allees')?.value);
-    const ne  = parseInt(m?.querySelector('#admin-rack-etages')?.value);
-    if (!nom) return;
-    if (isNaN(na) || na < 0) return _notif('Allées : 0 (zone plate) ou nombre ≥ 1', 'alerte');
-    if (na > 0 && (!ne || ne < 1)) return _notif('Étages : minimum 1', 'alerte');
-    const neEffectif = na === 0 ? 0 : ne;
-    try {
-      await window.SB.inserer('racks', { nom, nb_allees: na, nb_etages: neEffectif, actif: true });
-      const rows = await window.SB.lire('racks', { order: 'created_at' });
-      _racks = rows.filter(r => r.actif);
-      _lieux = _majLieux();
-      _rendreRacks();
-      if (m) { m.querySelector('#admin-rack-nom').value = ''; m.querySelector('#admin-rack-allees').value = ''; m.querySelector('#admin-rack-etages').value = ''; m.querySelector('#admin-rack-apercu').textContent = ''; }
-      _notif(na > 0 ? `${nom} ajouté (${na * ne} emplacements)` : `${nom} ajouté (zone plate)`, 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  async function _adminSupprimerRack(id, nom) {
-    try {
-      await window.SB.supprimer('racks', id);
-      const rows = await window.SB.lire('racks', { order: 'created_at' });
-      _racks = rows.filter(r => r.actif);
-      _lieux = _majLieux();
-      _rendreRacks();
-      _notif(`"${nom}" supprimé`, 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  function _attacherAdminStockage() {
-    const m = document.getElementById('admin-panel-stockage');
-    if (!m) return;
-    m.addEventListener('click', e => {
-      const del = e.target.closest('.admin-ref-del[data-rack-id]');
-      if (del) { _adminSupprimerRack(del.dataset.rackId, del.dataset.nom); return; }
-
-      const edit = e.target.closest('.admin-ref-edit[data-rack-id]');
-      if (edit) {
-        const id = edit.dataset.rackId;
-        const editRow = m.querySelector(`[data-rack-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-rack-row="${id}"]`);
-        if (editRow && mainRow) {
-          const open = editRow.style.display !== 'none';
-          editRow.style.display = open ? 'none' : '';
-          mainRow.style.opacity = open ? '' : '0.4';
-        }
-        return;
-      }
-
-      const save = e.target.closest('[data-rack-save]');
-      if (save) { _adminModifierRack(save.dataset.rackSave); return; }
-
-      const cancel = e.target.closest('[data-rack-cancel]');
-      if (cancel) {
-        const id = cancel.dataset.rackCancel;
-        const editRow = m.querySelector(`[data-rack-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-rack-row="${id}"]`);
-        if (editRow) editRow.style.display = 'none';
-        if (mainRow) mainRow.style.opacity = '';
-        return;
-      }
-    });
-    m.querySelector('#admin-rack-nom')?.addEventListener('input', _majAperçuRack);
-    m.querySelector('#admin-rack-allees')?.addEventListener('input', _majAperçuRack);
-    m.querySelector('#admin-rack-etages')?.addEventListener('input', _majAperçuRack);
-    m.querySelector('#admin-btn-rack')?.addEventListener('click', _adminAjouterRack);
-  }
-
-  /* ──────────────────────────────────────────────────────────────
-     ADMIN CHANTIERS
-     ────────────────────────────────────────────────────────────── */
-
-  function ouvrirAdminChantiers() {
-    _activerSectionAdmin('chantiers');
-  }
-
-  function _rendreChantiers() {
-    const zone = document.getElementById('admin-chantiers-liste');
-    if (!zone) return;
-    if (!_chantiers.length) { zone.innerHTML = '<div class="admin-ref-vide">Aucun chantier</div>'; return; }
-    const tries = [..._chantiers].sort((a, b) =>
-      (a.numero_affaire || '').localeCompare(b.numero_affaire || '', 'fr', { numeric: true })
-    );
-    zone.innerHTML = `
-      <table class="admin-rack-table">
-        <thead><tr>
-          <th>N° Affaire</th><th>Ville</th><th>Nom du chantier</th><th></th>
-        </tr></thead>
-        <tbody>
-          ${tries.map(c => `<tr data-ch-row="${_e(c.id)}">
-            <td>${_e(c.numero_affaire || '—')}</td>
-            <td>${_e(c.ville || '—')}</td>
-            <td><strong>${_e(c.nom)}</strong></td>
-            <td class="admin-ch-actions">
-              <button class="admin-ref-edit" data-ch-id="${_e(c.id)}" title="Modifier">✎</button>
-              <button class="admin-ref-del" data-ch-id="${_e(c.id)}" data-nom="${_e(c.nom)}" title="Supprimer">✕</button>
-            </td>
-          </tr>
-          <tr class="admin-ch-edit-row" data-ch-edit="${_e(c.id)}" style="display:none">
-            <td colspan="4">
-              <div class="admin-ch-edit-form">
-                <input class="admin-input-sm" data-ch-field="numero_affaire" placeholder="N° affaire" value="${_e(c.numero_affaire || '')}">
-                <input class="admin-input-sm" data-ch-field="ville" placeholder="Ville" value="${_e(c.ville || '')}">
-                <input class="admin-input-sm" data-ch-field="nom" placeholder="Nom du chantier" value="${_e(c.nom || '')}">
-                <button class="btn-sm btn-valider" data-ch-save="${_e(c.id)}">Enregistrer</button>
-                <button class="btn-sm btn-annuler" data-ch-cancel="${_e(c.id)}">Annuler</button>
-              </div>
-            </td>
-          </tr>`).join('')}
-        </tbody>
-      </table>`;
-  }
-
-  async function _adminModifierChantier(id) {
-    const editRow = document.querySelector(`[data-ch-edit="${id}"]`);
-    if (!editRow) return;
-    const nom     = editRow.querySelector('[data-ch-field="nom"]')?.value?.trim();
-    const affaire = editRow.querySelector('[data-ch-field="numero_affaire"]')?.value?.trim();
-    const ville   = editRow.querySelector('[data-ch-field="ville"]')?.value?.trim();
-    if (!nom) { _notif('Le nom est requis', 'alerte'); return; }
-    const ancienNom = _chantiers.find(c => c.id === id)?.nom;
-    try {
-      await window.SB.mettreAJour('chantiers', id, { nom, numero_affaire: affaire || null, ville: ville || null });
-      // Cascade : propager le renommage dans tout le stock et les demandes en cours
-      if (ancienNom && ancienNom !== nom) {
-        await Promise.all([
-          window.SB.mettreAJourFiltre('stock',       'chantier_origine',     ancienNom, { chantier_origine:     nom }),
-          window.SB.mettreAJourFiltre('stock',       'chantier_affectation', ancienNom, { chantier_affectation: nom }),
-          window.SB.mettreAJourFiltre('stock_toles', 'chantier_origine',     ancienNom, { chantier_origine:     nom }),
-          window.SB.mettreAJourFiltre('stock_toles', 'chantier_affectation', ancienNom, { chantier_affectation: nom }),
-          window.SB.mettreAJourFiltre('demandes',    'chantier_demande',     ancienNom, { chantier_demande:     nom }),
-          window.SB.mettreAJourFiltre('debits',      'chantier',             ancienNom, { chantier:             nom }),
-          window.SB.mettreAJourFiltre('consommables_mouvements', 'chantier', ancienNom, { chantier:             nom }),
-        ]);
-        _data.barres.forEach(b => {
-          if (b.chantier_origine     === ancienNom) b.chantier_origine     = nom;
-          if (b.chantier_affectation === ancienNom) b.chantier_affectation = nom;
-        });
-        [..._demandes, ..._demandesToutes].forEach(d => {
-          if (d.chantier_demande === ancienNom) d.chantier_demande = nom;
-        });
-        [..._debits, ..._consoMouvements].forEach(x => { if (x.chantier === ancienNom) x.chantier = nom; });
+  async function _enregistrerFournisseur(f, valeurs) {
+    if (!f) await window.SB.inserer('fournisseurs', { ...valeurs, actif: true });
+    else {
+      await window.SB.mettreAJour('fournisseurs', f.id, valeurs);
+      if (f.nom !== valeurs.nom) {
+        await _propager([['stock', 'fournisseur'], ['stock_toles', 'fournisseur']], f.nom, valeurs.nom);
+        _data.barres.forEach(b => { if (b.fournisseur === f.nom) b.fournisseur = valeurs.nom; });
         _filtrer();
       }
-      const rows = await window.SB.lire('chantiers', { order: 'nom' });
-      _chantiers = rows.filter(c => c.actif);
-      _rendreChantiers();
-      _majDatalistChantiers();
-      _notif('Chantier modifié' + (ancienNom && ancienNom !== nom ? ' et propagé dans le stock' : ''), 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
+    }
+    await _relireFournisseurs();
+    return f ? 'Fournisseur modifié' : 'Fournisseur ajouté';
   }
 
-  async function _adminAjouterChantier() {
-    const m       = document.getElementById('admin-panel-chantiers');
-    const nom     = m?.querySelector('#admin-ch-nom')?.value?.trim();
-    const affaire = m?.querySelector('#admin-ch-affaire')?.value?.trim();
-    const ville   = m?.querySelector('#admin-ch-ville')?.value?.trim();
-    if (!nom) return;
-    try {
-      await window.SB.inserer('chantiers', { nom, numero_affaire: affaire || null, ville: ville || null, actif: true });
-      const rows = await window.SB.lire('chantiers', { order: 'nom' });
-      _chantiers = rows.filter(c => c.actif);
-      _rendreChantiers();
-      _majDatalistChantiers();
-      if (m) {
-        m.querySelector('#admin-ch-nom').value     = '';
-        m.querySelector('#admin-ch-affaire').value = '';
-        m.querySelector('#admin-ch-ville').value   = '';
-      }
-      _notif('Chantier ajouté', 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  async function _adminSupprimerChantier(id, nom) {
-    try {
-      await window.SB.supprimer('chantiers', id);
-      const rows = await window.SB.lire('chantiers', { order: 'nom' });
-      _chantiers = rows.filter(c => c.actif);
-      _rendreChantiers();
-      _majDatalistChantiers();
-      _notif(`"${nom}" supprimé`, 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  function _attacherAdminChantiers() {
-    const m = document.getElementById('admin-panel-chantiers');
-    if (!m) return;
-    m.addEventListener('click', e => {
-      const del = e.target.closest('.admin-ref-del[data-ch-id]');
-      if (del) { _adminSupprimerChantier(del.dataset.chId, del.dataset.nom); return; }
-
-      const edit = e.target.closest('.admin-ref-edit[data-ch-id]');
-      if (edit) {
-        const id = edit.dataset.chId;
-        const editRow = m.querySelector(`[data-ch-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-ch-row="${id}"]`);
-        if (editRow && mainRow) {
-          const open = editRow.style.display !== 'none';
-          editRow.style.display = open ? 'none' : '';
-          mainRow.style.opacity = open ? '' : '0.4';
-        }
-        return;
-      }
-
-      const save = e.target.closest('[data-ch-save]');
-      if (save) { _adminModifierChantier(save.dataset.chSave); return; }
-
-      const cancel = e.target.closest('[data-ch-cancel]');
-      if (cancel) {
-        const id = cancel.dataset.chCancel;
-        const editRow = m.querySelector(`[data-ch-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-ch-row="${id}"]`);
-        if (editRow) editRow.style.display = 'none';
-        if (mainRow) mainRow.style.opacity = '';
-        return;
-      }
-    });
-    m.querySelector('#admin-btn-chantier')?.addEventListener('click', _adminAjouterChantier);
-    ['#admin-ch-affaire','#admin-ch-ville','#admin-ch-nom'].forEach(sel => {
-      m.querySelector(sel)?.addEventListener('keydown', e => { if (e.key === 'Enter') _adminAjouterChantier(); });
-    });
-  }
-
-  function _rendreFournisseurs() {
-    const zone = document.getElementById('admin-fournisseurs-liste');
-    if (!zone) return;
-    if (!_fournisseurs.length) { zone.innerHTML = '<div class="admin-ref-vide">Aucun fournisseur</div>'; return; }
-    const tries = [..._fournisseurs].sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr', { sensitivity: 'base' }));
-    zone.innerHTML = `
-      <table class="admin-rack-table">
-        <thead><tr><th>Nom du fournisseur</th><th></th></tr></thead>
-        <tbody>
-          ${tries.map(f => `<tr data-fv-row="${_e(f.id)}">
-            <td><strong>${_e(f.nom)}</strong></td>
-            <td class="admin-ch-actions">
-              <button class="admin-ref-edit" data-fv-id="${_e(f.id)}" title="Modifier">✎</button>
-              <button class="admin-ref-del" data-fv-id="${_e(f.id)}" data-nom="${_e(f.nom)}" title="Supprimer">✕</button>
-            </td>
-          </tr>
-          <tr class="admin-ch-edit-row" data-fv-edit="${_e(f.id)}" style="display:none">
-            <td colspan="2">
-              <div class="admin-ch-edit-form">
-                <input class="admin-input-sm" data-fv-field="nom" placeholder="Nom du fournisseur" value="${_e(f.nom)}">
-                <button class="btn-sm btn-valider" data-fv-save="${_e(f.id)}">Enregistrer</button>
-                <button class="btn-sm btn-annuler" data-fv-cancel="${_e(f.id)}">Annuler</button>
-              </div>
-            </td>
-          </tr>`).join('')}
-        </tbody>
-      </table>`;
-  }
-
-  async function _adminModifierFournisseur(id) {
-    const editRow = document.querySelector(`[data-fv-edit="${id}"]`);
-    if (!editRow) return;
-    const nom = editRow.querySelector('[data-fv-field="nom"]')?.value?.trim();
-    if (!nom) { _notif('Le nom est requis', 'alerte'); return; }
-    const ancienNom = _fournisseurs.find(f => f.id === id)?.nom;
-    try {
-      await window.SB.mettreAJour('fournisseurs', id, { nom });
-      if (ancienNom && ancienNom !== nom) {
-        await Promise.all([
-          window.SB.mettreAJourFiltre('stock',       'fournisseur', ancienNom, { fournisseur: nom }),
-          window.SB.mettreAJourFiltre('stock_toles', 'fournisseur', ancienNom, { fournisseur: nom }),
-        ]);
-        _data.barres.forEach(b => { if (b.fournisseur === ancienNom) b.fournisseur = nom; });
-        _filtrer();
-      }
-      const rows = await window.SB.lire('fournisseurs', { order: 'nom' });
-      _fournisseurs = rows.filter(f => f.actif);
-      _rendreFournisseurs();
-      _notif('Fournisseur modifié' + (ancienNom && ancienNom !== nom ? ' et propagé dans le stock' : ''), 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  async function _adminAjouterFournisseur() {
-    const m   = document.getElementById('admin-panel-fournisseurs');
-    const nom = m?.querySelector('#admin-fv-nom')?.value?.trim();
-    if (!nom) return;
-    try {
-      await window.SB.inserer('fournisseurs', { nom, actif: true });
-      const rows = await window.SB.lire('fournisseurs', { order: 'nom' });
-      _fournisseurs = rows.filter(f => f.actif);
-      _rendreFournisseurs();
-      if (m) m.querySelector('#admin-fv-nom').value = '';
-      _notif('Fournisseur ajouté', 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  async function _adminSupprimerFournisseur(id, nom) {
-    try {
-      await window.SB.supprimer('fournisseurs', id);
-      const rows = await window.SB.lire('fournisseurs', { order: 'nom' });
-      _fournisseurs = rows.filter(f => f.actif);
-      _rendreFournisseurs();
-      _notif(`"${nom}" supprimé`, 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  function _attacherAdminFournisseurs() {
-    const m = document.getElementById('admin-panel-fournisseurs');
-    if (!m) return;
-    m.addEventListener('click', e => {
-      const del = e.target.closest('.admin-ref-del[data-fv-id]');
-      if (del) { _adminSupprimerFournisseur(del.dataset.fvId, del.dataset.nom); return; }
-
-      const edit = e.target.closest('.admin-ref-edit[data-fv-id]');
-      if (edit) {
-        const id = edit.dataset.fvId;
-        const editRow = m.querySelector(`[data-fv-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-fv-row="${id}"]`);
-        if (editRow && mainRow) {
-          const open = editRow.style.display !== 'none';
-          editRow.style.display = open ? 'none' : '';
-          mainRow.style.opacity = open ? '' : '0.4';
-        }
-        return;
-      }
-
-      const save = e.target.closest('[data-fv-save]');
-      if (save) { _adminModifierFournisseur(save.dataset.fvSave); return; }
-
-      const cancel = e.target.closest('[data-fv-cancel]');
-      if (cancel) {
-        const id = cancel.dataset.fvCancel;
-        const editRow = m.querySelector(`[data-fv-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-fv-row="${id}"]`);
-        if (editRow) editRow.style.display = 'none';
-        if (mainRow) mainRow.style.opacity = '';
-        return;
-      }
-    });
-    m.querySelector('#admin-btn-fournisseur')?.addEventListener('click', _adminAjouterFournisseur);
-    m.querySelector('#admin-fv-nom')?.addEventListener('keydown', e => {
-      if (e.key === 'Enter') _adminAjouterFournisseur();
+  function _monterAdmin() {
+    if (!Auth.hasRight('can_validate')) return;
+    const supprimer = (table, relire, message) => async o => { await window.SB.supprimer(table, o.id); await relire(); return message; };
+    const surModale = (id, idElement) => { const m = document.getElementById(id); m.dataset.idEnCours = idElement; };
+    Admin.monter({
+      barres: () => _data.barres, demandes: () => _demandes, chantiers: () => _chantiers, termines: () => _chantiersTermines, racks: () => _racks, fournisseurs: () => _fournisseurs,
+      consommables: () => _consommables, mouvements: () => _consoMouvements,
+      liens: () => ({ barres: _data.barres, debits: _debits, demandes: _demandesToutes, mouvements: _consoMouvements }),
+      nom: _nomGroupe, notif: _notif,
+      enregistrerChantier: _enregistrerChantier, supprimerChantier: supprimer('chantiers', _relireChantiers, 'Chantier supprimé'),
+      async etatChantier(c, actif) { await window.SB.mettreAJour('chantiers', c.id, { actif }); await _relireChantiers(); return actif ? 'Chantier rouvert' : 'Chantier terminé'; },
+      enregistrerZone: _enregistrerZone, supprimerZone: supprimer('racks', _relireZones, 'Zone supprimée'),
+      enregistrerFournisseur: _enregistrerFournisseur, supprimerFournisseur: supprimer('fournisseurs', _relireFournisseurs, 'Fournisseur supprimé'),
+      valider(id) {
+        const demande = id.startsWith('DEM-');
+        surModale(demande ? 'm-valider-demande' : 'm-valider-stock', id);
+        return demande ? _confirmerValidationDemande() : _confirmerValidationStock();
+      },
+      refuser: refuserElement,
+      fiche: id => _parId(id)?.categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id),
+      historique: id => /^T/.test(id) ? ouvrirHistoriqueTole(id) : ouvrirHistoriqueBarre(id),
+      vuJournal() {
+        _recentsVuLe = Date.now();
+        try { localStorage.setItem('lbf_recents_vu_le', String(_recentsVuLe)); } catch {}
+        _majBanniereRecents();
+      },
+      etiquettes: (zones, allees) => _imprimerEtiquettes(zones.flatMap(rack => [{ rack, allee: '' },
+        ...(allees && rack.nb_allees > 1 ? Array.from({ length: rack.nb_allees }, (_, i) => ({ rack, allee: _labelAllee(i) })) : [])])),
+      rendrePlan: _rendreAdminPlan, sauvegarder: _exporterSauvegarde, lireFichier: _lireFichierBackup, remettreAZero: _remiseAZero,
     });
   }
 
@@ -11058,8 +10402,6 @@ ${sections}
     ouvrirHistoriqueBarre,
     ouvrirHistoriqueTole,
     ouvrirSuppressionDefinitive: _ouvrirConfirmationSuppressionDefinitive,
-    ouvrirAdminStockage,
-    ouvrirAdminChantiers,
     exporterCSV: _exporterCSV,
     ouvrirImport: _ouvrirImport,
   };

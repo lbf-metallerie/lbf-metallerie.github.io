@@ -93,24 +93,6 @@
       background: #fff0f0; border-bottom-color: #f5c6cb; color: var(--rouge);
     }
     .alerte-demandes .alerte-nb-demandes { background: var(--rouge); }
-    .badge-filtre-actif {
-      display: none;
-      align-items: center;
-      gap: 6px;
-      background: var(--or-bg);
-      border: 1px solid var(--or-bord);
-      border-radius: 4px;
-      padding: 2px 8px 2px 10px;
-      font-size: 12px;
-      color: var(--or);
-      font-weight: bold;
-      white-space: nowrap;
-    }
-    .badge-filtre-actif button {
-      background: none; border: none; cursor: pointer;
-      font-size: 13px; color: var(--or); padding: 0 2px; line-height: 1;
-    }
-    .badge-filtre-actif button:hover { opacity: .7; }
     .barre-admin {
       display: flex;
       align-items: center;
@@ -283,6 +265,26 @@
     .ch-table { border: 1px solid #d0d0d0; border-radius: 8px; background: white; overflow: hidden; } .ch-table > :is(div, button) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; width: 100%; min-height: 56px; padding: 8px 14px; border: 0; border-top: 1px solid #e2e2e2; background: none; color: #222; font: 14px/1.4 Tahoma, sans-serif; text-align: left; } .ch-table > :first-child { border-top: 0; } .ch-table > button { cursor: pointer; } .ch-table small { grid-column: 1 / -1; } .ch-table b { font-size: 16px; white-space: nowrap; }
     .ch-table h4 { display: flex; justify-content: space-between; align-items: center; min-height: 38px; padding: 6px 14px; border-top: 1px solid #d0d0d0; background: #ececec; font-size: 14px; } .ch-choix { display: flex; gap: 6px; margin-bottom: 8px; } .ch-choix button { min-height: 42px; padding: 0 14px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 14px Tahoma, sans-serif; cursor: pointer; } .ch-choix [aria-pressed=true] { border-color: var(--rouge); background: #fdeeee; color: #a3161c; font-weight: bold; }
     .ch-bilan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; } .ch-bilan p { flex: 1 1 170px; color: #444; } .ch-coche { display: grid; place-items: center; flex: none; width: 26px; height: 26px; border: 2px solid #888; border-radius: 6px; font: bold 16px Tahoma, sans-serif; } .ch-carte[aria-pressed=true] { background: #eef6ef; } .ch-carte[aria-pressed=true] .ch-coche { background: var(--vert); border-color: var(--vert); color: white; }
+    /* ── ADMINISTRATION ──────────────────────────────────────── */
+    .ad-cadre { max-width: 760px; margin: 0 auto; padding: 14px 12px 28px; font: 14px/1.4 Tahoma, sans-serif; } #section-admin h2 { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; outline: none; } #section-admin h3 { margin: 20px 2px 8px; font-size: 15px; color: #444; } .ad-cadre h3::first-letter { text-transform: uppercase; }
+    #section-admin.ouverte #ad-sommaire, #section-admin:not(.ouverte) main { display: none; }
+    .ad-bloc { border: 1px solid #d0d0d0; border-radius: 8px; background: white; overflow: hidden; } .ad-bloc > * + * { border-top: 1px solid #e2e2e2 !important; }
+    .ad-ligne { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 9px 14px; border: 0; background: none; color: #222; font: inherit; text-align: left; } button.ad-ligne, .ad-attente > button { cursor: pointer; } .ad-ligne > span { flex: 1; min-width: 0; } .ad-ligne strong, .ad-attente strong { display: block; font-size: 16px; overflow-wrap: anywhere; } .ad-cadre small { display: block; font-size: 13px; color: #5a5a5a; overflow-wrap: anywhere; } .ad-ligne em { flex: none; font-style: normal; text-align: right; }
+    #section-admin svg:not(#admin-plan-svg) { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } #section-admin .ad-ligne > svg:last-child { width: 18px; color: #777; }
+    .ad-nb { display: grid; place-items: center; flex: none; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: var(--rouge); color: white; }
+    .ad-titre { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-bottom: 12px; } .ad-titre h2 { flex: 1; min-width: 0; } .ad-retour { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; cursor: pointer; }
+    .ch-bouton.vert { border-color: var(--vert); background: var(--vert); color: white; } .ad-cadre .ch-bouton:disabled, #ad-dialogue .ch-bouton:disabled { opacity: .5; cursor: default; } .ad-large { width: 100%; min-height: 50px; margin-top: 10px; } .ch-bouton.ad-suppr { color: #a3161c; }
+    .ad-champ { display: block; width: 100%; height: 48px; margin-top: 4px; padding: 0 12px; border: 1px solid #aaa; border-radius: 8px; background: white; color: #222; font: 16px Tahoma, sans-serif; } .ad-label { display: block; margin-top: 12px; color: #444; } #ad-recherche { margin: 0 0 10px; } .ad-choix { flex-wrap: wrap; }
+    .ad-attente { padding: 12px 14px; } .ad-attente > button { display: block; width: 100%; padding: 0; border: 0; background: none; color: #222; font: inherit; text-align: left; } .ad-attente p, .ad-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .ad-attente .ch-bouton, .ad-actions .ch-bouton { flex: 1; white-space: nowrap; }
+    .ad-carte { margin-bottom: 10px; padding: 14px; border: 1px solid #d0d0d0; border-radius: 8px; background: white; } .ad-carte strong { font-size: 16px; } .ad-carte p { margin: 4px 0 8px; color: #5a5a5a; } .ad-carte .ad-label { margin: 0; } .ad-carte > .ch-bouton { margin-top: 10px; } .ad-carte summary { min-height: 44px; margin-top: 6px; line-height: 44px; font-weight: bold; cursor: pointer; } #backup-restore-recap:not(:empty) { margin-top: 16px; }
+    .ad-case { display: flex; align-items: center; gap: 10px; min-height: 42px; cursor: pointer; } .ad-case input { width: 20px; height: 20px; accent-color: var(--vert); }
+    .ad-profil { flex: none; padding: 3px 9px; border-radius: 4px; background: #e9e9e9; font-size: 13px; } .ad-profil.gestion { background: var(--or-bg); color: #6d5000; } .ad-profil.administration { background: var(--noir); color: white; }
+    .ad-danger { min-height: 44px; margin-top: 14px; padding: 0; border: 0; background: none; color: #a3161c; font: inherit; text-decoration: underline; cursor: pointer; } .ad-erreur { margin: 12px 0; padding: 10px 14px; border: 1px solid var(--rouge); border-radius: 8px; background: #fdeeee; color: #a3161c; }
+    #ad-dialogue { width: min(500px, 100%); max-width: 100%; max-height: 94dvh; margin: auto; padding: 18px; border: 0; border-top: 4px solid var(--rouge); border-radius: 8px; overflow-y: auto; font: 14px/1.4 Tahoma, sans-serif; color: #222; } #ad-dialogue::backdrop { background: rgba(0,0,0,.6); } #ad-dialogue > p, #ad-dialogue form > p:not(.ad-erreur) { margin-top: 8px; color: #5a5a5a; } .ad-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .ad-profils { margin-top: 14px; padding: 0; border: 0; } .ad-profils label { display: flex; align-items: center; gap: 12px; min-height: 58px; margin-top: 8px; padding: 8px 12px; border: 1px solid #c4c4c4; border-radius: 8px; cursor: pointer; } .ad-profils label:has(:checked) { border-color: var(--rouge); background: #fdeeee; } .ad-profils input { width: 20px; height: 20px; accent-color: var(--rouge); } .ad-profils strong, .ad-profils small { display: block; } .ad-profils small { font-size: 13px; color: #5a5a5a; }
+    #admin-plan > p { margin: 0 2px 8px; color: #5a5a5a; } #admin-plan-canvas-wrap { position: relative; margin-top: 8px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; line-height: 0; cursor: crosshair; overflow: hidden; } #admin-plan-img { display: block; width: 100%; height: auto; } #admin-plan-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    @media (min-width: 900px) { .ad-cadre { display: grid; grid-template-columns: 300px minmax(0, 760px); gap: 28px; max-width: 1130px; padding-top: 22px; } #section-admin.ouverte #ad-sommaire, #section-admin:not(.ouverte) main { display: block; } .ad-retour { display: none; } #ad-sommaire [aria-current] { background: var(--noir); color: white; } #ad-sommaire [aria-current] small, #section-admin #ad-sommaire [aria-current] svg { color: #d6d6d6; } }
+    @media (max-width: 640px) { #ad-dialogue { width: 100%; margin: auto 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); border-radius: 12px 12px 0 0; } }
     /* Suivi → Profilés, Tôles */
     .su-titre { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; margin: 24px 2px 8px; } .su-titre:first-child { margin-top: 0; } .su-page .su-titre h2 { font-size: 19px; } .su-page .bas { margin-left: 6px; padding: 2px 7px; background: #fdeeee; color: #a3161c; font-size: 12px; } .su-rouge { color: #c01d24; }
     .su-carres { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; } .su-carres button { padding: 10px 14px; border: 1px solid #d0d0d0; border-radius: 8px; background: white; color: #222; font: 13px/1.4 Tahoma, sans-serif; text-align: left; cursor: pointer; } .su-carres b { display: block; font-size: 20px; }
@@ -838,13 +840,12 @@
     .accueil-ligne em { flex:none; font-style:normal; font-weight:bold; color:#666; }
     .accueil-ligne.critique em { color:var(--rouge); }
     .accueil-vide { margin:16px 0; color:#666; font-size:14px; }
-    .sur-accueil #stock-alerte-demandes, .sur-accueil #stock-alerte-mes-demandes { display:none !important; }
+    :is(.sur-accueil, .sur-admin) :is(#stock-alerte-demandes, #stock-alerte-mes-demandes) { display:none !important; }
     .bandeau-zone { display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 14px; margin-bottom:8px; background:#fff; border-left:5px solid var(--rouge); }
     .bandeau-zone[hidden] { display:none; }
     .bandeau-zone strong { font-size:17px; margin-right:6px; }
     .bandeau-zone button { min-height:40px; padding:0 14px; border:1px solid #bbb; border-radius:20px; background:#fff; font:bold 13px Tahoma,sans-serif; cursor:pointer; }
     .bandeau-zone button.actif { background:var(--vert); border-color:var(--vert); color:#fff; }
-    .admin-rack-qr { padding:3px 8px; border:1px solid #bbb; border-radius:3px; background:#fff; font-weight:bold; font-size:11px; cursor:pointer; }
     .conso-qte-groupe { display:inline-flex; align-items:center; gap:6px; }
     .conso-btn-moins { min-width:44px; height:36px; border:none; border-radius:4px; background:var(--rouge); color:white; font-weight:bold; font-size:14px; cursor:pointer; }
     .conso-btn-moins:disabled { background:#ddd; color:#999; cursor:not-allowed; }
@@ -878,123 +879,8 @@
     .chip-tole-galva     { background:#b0c4d4; color:#1a2733; }
     .chip-chute          { display:inline-block; background:#e8f4f8; color:#1a5276; border:1px solid #aed6f1; border-radius:4px; padding:0 5px; font-size:10px; font-weight:600; margin-left:4px; }
 
-    /* ── Modale référentiels admin ───────────────────────────── */
-    .admin-ref-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-    .admin-ref-section-titre {
-      font-size: 12px; font-weight: bold; color: #555;
-      text-transform: uppercase; letter-spacing: .4px;
-      border-bottom: 1px solid var(--gris-clair); padding-bottom: 6px; margin-bottom: 10px;
-    }
-    .admin-ref-liste { min-height: 80px; max-height: 260px; overflow-y: auto; margin-bottom: 12px; }
-    .admin-ref-item {
-      display: flex; align-items: center; justify-content: space-between;
-      padding: 5px 8px; border-radius: 3px; font-size: 13px;
-    }
-    .admin-ref-item:hover { background: #f5f5f5; }
-    .admin-ref-nom { flex: 1; }
-    .admin-ref-nom small { color: #aaa; font-size: 11px; margin-left: 6px; }
-    .admin-ref-del {
-      background: none; border: none; color: #ccc; cursor: pointer;
-      font-size: 12px; padding: 2px 5px; border-radius: 3px;
-      transition: color .12s, background .12s;
-    }
-    .admin-ref-del:hover { color: var(--rouge); background: #fee; }
-    .admin-ref-form { display: flex; gap: 8px; align-items: flex-start; }
-    .admin-ref-inp {
-      flex: 1; border: 1px solid var(--gris-bord); border-radius: 3px;
-      padding: 5px 8px; font-size: 13px; font-family: Tahoma;
-    }
-    .admin-ref-inp:focus { outline: none; border-color: var(--vert); }
-    .admin-ref-vide { color: #aaa; font-size: 12px; padding: 8px 0; }
-
-    /* ── Form chantier en grille ─────────────────────────────────── */
-    .admin-ch-form {
-      display: grid; grid-template-columns: 140px 160px 1fr auto; gap: 10px; align-items: end; margin-top: 10px;
-    }
-    .admin-ch-form label { font-size: 11px; color: #555; font-weight: bold; display: block; margin-bottom: 3px; }
-
-    /* ── Chantier inline edit ────────────────────────────────────── */
-    .admin-ref-edit {
-      background: none; border: none; color: #aaa; cursor: pointer;
-      font-size: 13px; padding: 2px 5px; border-radius: 3px;
-      transition: color .12s, background .12s;
-    }
-    .admin-ref-edit:hover { color: var(--vert); background: #eaf5eb; }
-    .admin-ch-actions { display: flex; gap: 4px; justify-content: flex-end; }
-    .admin-ch-edit-row td { padding: 6px 10px; background: #f8f9fa; }
-    .admin-ch-edit-form { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-    .admin-input-sm {
-      border: 1px solid var(--gris-bord); border-radius: 3px;
-      padding: 4px 8px; font-size: 12px; font-family: Tahoma;
-      flex: 1; min-width: 80px;
-    }
-    .admin-input-sm:focus { outline: none; border-color: var(--vert); }
-    .btn-sm { padding: 4px 10px; border: none; border-radius: 3px; font-size: 12px; cursor: pointer; font-family: Tahoma; }
-    .btn-valider { background: var(--vert); color: white; }
-    .btn-valider:hover { background: #1a7a2a; }
-    .btn-annuler { background: #e0e0e0; color: #333; }
-    .btn-annuler:hover { background: #ccc; }
-    .dem-pseudo { font-family: monospace; font-size: 12px; background: #f0f0f0; padding: 1px 6px; border-radius: 3px; color: #444; }
-
-    /* ── Table comptes inline ────────────────────────────────────── */
-    .cpt-table-wrap { background: #fff; border: 1px solid var(--gris-clair); border-radius: 3px; overflow-x: auto; }
-    .cpt-table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
-    .cpt-table col.cpt-col-email    { width: 34%; }
-    .cpt-table col.cpt-col-prenom   { width: 11%; }
-    .cpt-table col.cpt-col-nom      { width: 12%; }
-    .cpt-table col.cpt-col-profil   { width: 13%; }
-    .cpt-table col.cpt-col-statut   { width: 11%; }
-    .cpt-table col.cpt-col-actions  { width: 19%; }
-    .cpt-table thead th {
-      background: var(--noir); color: white; font-family: Impact, sans-serif; font-size: 11px;
-      letter-spacing: 1px; text-transform: uppercase; padding: 9px 8px; text-align: left; white-space: nowrap;
-    }
-    .cpt-table tbody tr { border-bottom: 1px solid #eee; }
-    .cpt-table tbody tr:last-child { border-bottom: none; }
-    .cpt-table tbody tr:hover { background: #fafafa; }
-    .cpt-table td { padding: 6px 8px; vertical-align: middle; }
-    .cpt-inline-input {
-      width: 100%; box-sizing: border-box;
-      border: 1px solid transparent; border-radius: 3px;
-      padding: 4px 5px; font-size: 13px; font-family: inherit;
-      background: transparent; color: inherit;
-    }
-    .cpt-inline-input:hover:not(:disabled)  { border-color: #ddd; background: #fff; }
-    .cpt-inline-input:focus:not(:disabled)  { border-color: var(--vert); background: #fff; outline: none; }
-    .cpt-inline-input:disabled { color: #999; cursor: not-allowed; }
-    select.cpt-inline-input:not(:disabled) { cursor: pointer; }
-    .profil-label {
-      display: inline-block; padding: 2px 8px; border-radius: 2px;
-      font-family: Impact, sans-serif; font-size: 10px; letter-spacing: 1px; text-transform: uppercase;
-    }
-    .profil-consultation   { background: #fde8e8; color: var(--rouge); border: 1px solid var(--rouge); }
-    .profil-gestion        { background: #e6f4ea; color: var(--vert);  border: 1px solid var(--vert); }
-    .profil-administration { background: var(--or-bg); color: var(--or); border: 1px solid var(--or-bord); }
-
-    select.cpt-inline-input.cpt-profil {
-      font-family: Impact, sans-serif; font-size: 9px; letter-spacing: .5px; text-transform: uppercase;
-      font-weight: normal; border-radius: 2px; padding: 3px 4px; text-align: center;
-    }
-    select.cpt-inline-input.cpt-profil.profil-consultation   { background: #fde8e8; color: var(--rouge); border: 1px solid var(--rouge); }
-    select.cpt-inline-input.cpt-profil.profil-gestion        { background: #e6f4ea; color: var(--vert);  border: 1px solid var(--vert); }
-    select.cpt-inline-input.cpt-profil.profil-administration { background: var(--or-bg); color: var(--or); border: 1px solid var(--or-bord); }
-    /* La liste déroulante (options) reste en couleurs standard, seul le select fermé est en badge */
-    select.cpt-inline-input.cpt-profil option {
-      background: #fff; color: var(--noir); font-family: Tahoma; text-transform: none; letter-spacing: normal;
-    }
-
-    .cpt-table td:last-child .btn-ligne { display: block; width: 100%; margin: 0 0 4px; text-align: center; box-sizing: border-box; }
-    .cpt-table td:last-child .btn-ligne:last-child { margin-bottom: 0; }
-
-    .cpt-table td:first-child strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .cpt-table thead th[data-tri] { cursor: pointer; user-select: none; }
-    .cpt-table thead th[data-tri]:hover { color: var(--or); }
-    .tri-fleche { font-size: 9px; opacity: .8; }
     .statut-actif   { color: var(--vert); font-weight: bold; }
     .statut-inactif { color: #aaa; }
-    .bl-modifier  { background: var(--vert);  color: white; }
-    .bl-supprimer { background: #dc3545; color: white; }
-    .bl-mdp       { background: #6c757d; color: white; }
 
     /* ── Champ modale comptes ────────────────────────────────────── */
     .champ { margin-bottom: 14px; }
@@ -1006,51 +892,6 @@
     .btn-oeil { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); background: none; border: none; cursor: pointer; color: #aaa; font-size: 15px; }
     .btn-oeil:hover { color: var(--rouge); }
     .note-info { background: #e8f0fe; border: 1px solid #a8c4f8; padding: 8px 12px; border-radius: 3px; font-size: 12px; color: var(--bleu-info); margin-bottom: 12px; }
-    .note-danger { background: #fde8e8; border: 1px solid var(--rouge); padding: 8px 12px; border-radius: 3px; font-size: 12px; color: var(--rouge); margin-bottom: 12px; }
-    .msg-erreur-modale { display: none; color: var(--rouge); font-size: 12px; margin-top: -8px; margin-bottom: 10px; }
-    .msg-erreur-modale.visible { display: block; }
-
-    /* ── Section administration ──────────────────────────────────── */
-    .admin-panel-zone { padding: 24px 28px; max-width: 860px; }
-    .admin-panel-titre {
-      font-size: 15px; font-weight: bold; color: var(--noir);
-      margin-bottom: 8px; padding-bottom: 8px;
-      border-bottom: 2px solid var(--gris-clair);
-    }
-    .admin-panel-desc { color: #666; font-size: 13px; margin-bottom: 18px; line-height: 1.5; }
-    .backup-section { margin-bottom: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--gris-clair); }
-    .backup-section h4 { margin: 0 0 6px; font-size: 14px; }
-    .backup-chk-groupe { font-size: 11px; color: #888; text-transform: uppercase; letter-spacing: .5px; font-weight: 700; margin: 10px 0 6px; }
-    .backup-chk-liste { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-bottom: 14px; }
-    .backup-chk-item { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
-    .backup-chk-item input[type="checkbox"] { width: 15px; height: 15px; cursor: pointer; accent-color: var(--rouge); }
-    .backup-danger-zone { margin-top: 20px; border: 2px solid #e74c3c; border-radius: 6px; padding: 16px 18px; background: #fff8f8; }
-    .backup-danger-titre { font-size: 11px; color: #e74c3c; text-transform: uppercase; letter-spacing: 1px; font-weight: 700; margin-bottom: 10px; }
-
-    /* ── Admin racks ─────────────────────────────────────────────── */
-    .admin-rack-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    .admin-rack-table th {
-      text-align: left; padding: 6px 10px; font-size: 11px; font-weight: bold;
-      color: #555; text-transform: uppercase; letter-spacing: .4px;
-      border-bottom: 1px solid var(--gris-clair);
-    }
-    .admin-rack-table td { padding: 7px 10px; border-bottom: 1px solid #f0f0f0; vertical-align: middle; }
-    .admin-rack-table tr:last-child td { border-bottom: none; }
-    .admin-rack-table tr:hover td { background: #fafafa; }
-    .admin-rack-apercu {
-      font-size: 11px; color: #777; margin-top: 4px; min-height: 16px; font-style: italic;
-    }
-    .admin-rack-form {
-      display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: end; margin-top: 14px;
-    }
-    .admin-dem-form { grid-template-columns: 1fr 1fr 1fr auto; }
-    .admin-rack-form label { font-size: 11px; color: #555; font-weight: bold; display: block; margin-bottom: 3px; }
-    .admin-plan-actions { display:flex; gap:8px; align-items:center; margin-top:10px; }
-    .admin-plan-upload-btn { cursor:pointer; }
-    .admin-plan-hint {
-      font-size: 12px; color: #666; background: #f4f9f4; border: 1px solid #c8dfc8;
-      border-radius: 4px; padding: 6px 10px; margin-bottom: 10px;
-    }
 
     .btn-modale-supprimer {
       background: none;
@@ -1659,8 +1500,6 @@
       letter-spacing: .4px;
       white-space: nowrap;
     }
-    .hist-table th[data-recents-tri] { cursor: pointer; user-select: none; }
-    .hist-table th[data-recents-tri]:hover { background: #3a3a42; }
     .hist-table td {
       padding: 6px 10px;
       border-bottom: 1px solid var(--gris-clair);
@@ -1694,25 +1533,6 @@
       border-bottom: 1px solid var(--gris-clair);
       padding-bottom: 6px; margin-bottom: 0;
     }
-
-    /* Barre filtres / tri — Modifications récentes */
-    .recents-toolbar {
-      display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
-      margin-bottom: 10px;
-    }
-    .recents-input {
-      flex: 1; min-width: 140px; max-width: 260px;
-      padding: 5px 9px; border: 1px solid var(--gris-bord); border-radius: 3px;
-      font-family: Tahoma; font-size: 12px; color: var(--noir); outline: none;
-    }
-    .recents-input:focus { border-color: var(--vert); }
-    .recents-sel {
-      padding: 5px 8px; border: 1px solid var(--gris-bord); border-radius: 3px;
-      font-family: Tahoma; font-size: 12px; color: var(--noir); outline: none;
-      background: white; cursor: pointer;
-    }
-    .recents-sel:focus { border-color: var(--vert); }
-    .recents-nb { font-size: 12px; color: #888; margin-left: auto; white-space: nowrap; }
 
     /* Badges type d'opération */
     .badge-operation {
@@ -1774,8 +1594,6 @@
     @media (max-width: 900px) { .input-recherche { width: 150px; } }
 
     @media (max-width: 768px) {
-      #section-admin .sous-onglets { padding: 0 8px; }
-      .admin-panel-zone { padding: 12px 12px; max-width: 100%; overflow-x: auto; }
       /* clip ne crée pas de scroll-container → laisse sticky fonctionner */
       #section-admin, #section-stock { max-width: 100vw; overflow-x: clip; }
 
@@ -1795,11 +1613,6 @@
 
       .barre-selection { min-width: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
       .barre-selection::-webkit-scrollbar { display: none; }
-      .admin-ref-cols { grid-template-columns: 1fr; }
-      .admin-ch-form { grid-template-columns: 1fr 1fr; }
-      .admin-rack-form, .admin-dem-form { grid-template-columns: 1fr; }
-      .cpt-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-      .cpt-table { min-width: 760px; }
       .zone-tableau { padding: 8px 0; }
       #tableau-stock table { font-size: 12px; }
       #tableau-stock thead th { padding: 7px 8px; font-size: 11px; }
@@ -1945,10 +1758,6 @@
   <!-- ── TOOLBAR PROFILÉS ─────────────────────────────────────── -->
   <div class="toolbar" id="toolbar-profils" style="display:none">
     <button id="btn-ajout-profil" class="btn-action btn-rouge" aria-label="Ajouter un profilé" data-require="can_add">+<span class="pc-seul"> Profilé</span></button>
-    <div class="badge-filtre-actif badge-filtre-attente">
-      ⚠ En attente
-      <button onclick="window._clearFiltreAttente()" title="Effacer le filtre">✕</button>
-    </div>
     <div class="toolbar-sep"></div>
     <button id="btn-reset-profils" class="btn-action btn-gris" title="Réinitialiser les filtres">✕ Réinitialiser</button>
     <input id="p-recherche" class="input-recherche" type="text" placeholder="🔍 Rechercher…" autocomplete="off">
@@ -1971,10 +1780,6 @@
     <button id="btn-sorties-toles" class="btn-action btn-gris" data-require="can_edit" title="Sortir une ou plusieurs tôles vers un chantier">↗ Sortie</button>
     <div class="toolbar-sep"></div>
     <button id="btn-reset-toles" class="btn-action btn-gris" title="Réinitialiser">✕ Réinitialiser</button>
-    <div class="badge-filtre-actif badge-filtre-attente">
-      ⚠ En attente
-      <button onclick="window._clearFiltreAttente()" title="Effacer le filtre">✕</button>
-    </div>
     <input id="t-recherche" class="input-recherche" type="text" placeholder="🔍 Rechercher…" autocomplete="off">
     <div class="tb-break" aria-hidden="true"></div>
     <div id="badge-stock-bas" class="badge-stock-bas" style="display:none">
@@ -2121,232 +1926,24 @@
 
   <!-- ══ SECTION ADMINISTRATION ══════════════════════════════════ -->
   <div id="section-admin" style="display:none" data-require="can_validate">
-    <div class="sous-onglets">
-      <button class="sous-onglet actif" data-admin-onglet="stockage">📦 Stockage</button>
-      <button class="sous-onglet"       data-admin-onglet="chantiers">🏗 Chantiers</button>
-      <button class="sous-onglet"       data-admin-onglet="fournisseurs">🏭 Fournisseurs</button>
-      <button class="sous-onglet"       data-admin-onglet="comptes">👤 Comptes</button>
-      <button class="sous-onglet"       data-admin-onglet="recents">🕐 Récents</button>
-      <button class="sous-onglet"       data-admin-onglet="sauvegarde">💾 Sauvegarde</button>
+    <div class="ad-cadre">
+      <nav id="ad-sommaire" aria-label="Rubriques de l'administration"></nav>
+      <main>
+        <div id="ad-page"></div>
+        <section id="admin-plan" hidden>
+          <h3>Plan de l'atelier</h3>
+          <p>Choisissez une zone, puis touchez le plan à l'endroit où elle se trouve.</p>
+          <select id="admin-plan-rack-sel" class="ad-champ" aria-label="Zone à placer"></select>
+          <div id="admin-plan-canvas-wrap"><img id="admin-plan-img" alt="Plan de l'atelier"><svg id="admin-plan-svg" overflow="visible"></svg></div>
+          <div class="ad-actions">
+            <label class="ch-bouton" tabindex="0">Changer le plan<input type="file" id="admin-plan-input" accept="image/*" hidden></label>
+            <button type="button" id="admin-plan-clear" class="ch-bouton ad-suppr" style="display:none">Effacer le plan</button>
+          </div>
+          <p id="admin-plan-status" role="status"></p>
+        </section>
+      </main>
     </div>
-    <div class="admin-panel-zone">
-
-      <!-- Stockage -->
-      <div id="admin-panel-stockage" class="admin-panel">
-        <h3 class="admin-panel-titre">Zones de stockage</h3>
-        <button id="btn-etiquettes-zones" class="btn-modale btn-modale-gris" style="margin-bottom:12px">Imprimer les étiquettes QR des zones</button>
-        <div id="admin-racks-liste" class="admin-ref-liste" style="max-height:380px"></div>
-        <div class="admin-ref-section-titre" style="margin-top:20px">Ajouter une zone de stock</div>
-        <div class="admin-rack-form">
-          <div>
-            <label for="admin-rack-nom">Nom de la zone</label>
-            <input id="admin-rack-nom" type="text" placeholder="ex. Rack 1" class="admin-ref-inp">
-          </div>
-          <div style="display:flex;gap:6px;align-items:flex-end">
-            <div>
-              <label for="admin-rack-allees">Allées <span style="font-weight:normal;color:#999">(0=zone plate)</span></label>
-              <input id="admin-rack-allees" type="number" min="0" placeholder="5" class="admin-ref-inp">
-            </div>
-            <div>
-              <label for="admin-rack-etages">Étages</label>
-              <input id="admin-rack-etages" type="number" min="1" placeholder="4" class="admin-ref-inp">
-            </div>
-          </div>
-          <div>
-            <label style="visibility:hidden">_</label>
-            <button id="admin-btn-rack" class="btn-modale btn-modale-vert">+ Ajouter</button>
-          </div>
-        </div>
-        <div id="admin-rack-apercu" class="admin-rack-apercu"></div>
-
-        <!-- Plan de stockage -->
-        <div class="admin-ref-section-titre" style="margin-top:28px">Plan de stockage</div>
-        <div class="admin-plan-actions">
-          <label class="btn-modale btn-modale-vert admin-plan-upload-btn">
-            📂 Charger une image
-            <input type="file" id="admin-plan-input" accept="image/*" style="display:none">
-          </label>
-          <button id="admin-plan-clear" class="btn-modale btn-modale-rouge" style="display:none">✕ Effacer le plan</button>
-          <span id="admin-plan-status" style="font-size:12px;color:#555;font-style:italic"></span>
-        </div>
-        <div id="admin-plan-editor" style="margin-top:12px">
-          <div class="admin-plan-hint">Sélectionnez une zone puis cliquez sur le plan pour placer son marqueur.</div>
-          <div style="margin-bottom:10px; display:flex; align-items:center; gap:10px">
-            <label style="font-size:12px;color:#555;font-weight:bold">Zone à placer sur l'image :</label>
-            <select id="admin-plan-rack-sel" class="admin-ref-inp" style="width:auto;display:inline-block"></select>
-          </div>
-          <div id="admin-plan-canvas-wrap" style="position:relative; display:block; width:100%; cursor:crosshair; border:1px solid var(--gris-bord); border-radius:4px; background:#f7f7f7; line-height:0">
-            <img id="admin-plan-img" style="display:block; width:100%; height:auto; border-radius:4px" alt="">
-            <svg id="admin-plan-svg" style="position:absolute;top:0;left:0;width:100%;height:100%" overflow="visible"></svg>
-          </div>
-        </div>
-      </div>
-
-      <!-- Chantiers -->
-      <div id="admin-panel-chantiers" class="admin-panel" style="display:none">
-        <h3 class="admin-panel-titre">Chantiers</h3>
-        <div id="admin-chantiers-liste" class="admin-ref-liste" style="max-height:380px"></div>
-        <div class="admin-ref-section-titre" style="margin-top:20px">Ajouter un chantier</div>
-        <div class="admin-ch-form">
-          <div>
-            <label for="admin-ch-affaire">N° d'affaire</label>
-            <input id="admin-ch-affaire" type="text" placeholder="ex. 2024-001" class="admin-ref-inp">
-          </div>
-          <div>
-            <label for="admin-ch-ville">Ville</label>
-            <input id="admin-ch-ville" type="text" placeholder="ex. Rennes" class="admin-ref-inp">
-          </div>
-          <div>
-            <label for="admin-ch-nom">Nom du chantier</label>
-            <input id="admin-ch-nom" type="text" placeholder="ex. École Jean Moulin" class="admin-ref-inp">
-          </div>
-          <div>
-            <label style="visibility:hidden">_</label>
-            <button id="admin-btn-chantier" class="btn-modale btn-modale-vert">+ Ajouter</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Fournisseurs -->
-      <div id="admin-panel-fournisseurs" class="admin-panel" style="display:none">
-        <h3 class="admin-panel-titre">Fournisseurs</h3>
-        <div id="admin-fournisseurs-liste" class="admin-ref-liste" style="max-height:380px"></div>
-        <div class="admin-ref-section-titre" style="margin-top:20px">Ajouter un fournisseur</div>
-        <div class="admin-rack-form">
-          <div>
-            <label for="admin-fv-nom">Nom du fournisseur</label>
-            <input id="admin-fv-nom" type="text" placeholder="ex. Acier Pro" class="admin-ref-inp">
-          </div>
-          <div>
-            <label style="visibility:hidden">_</label>
-            <button id="admin-btn-fournisseur" class="btn-modale btn-modale-vert">+ Ajouter</button>
-          </div>
-        </div>
-        <div class="admin-ref-section-titre" style="margin-top:28px">Service achat</div>
-        <div class="admin-rack-form">
-          <div>
-            <label for="admin-mail-achats">Adresse mail des demandes de commande</label>
-            <input id="admin-mail-achats" type="email" multiple placeholder="ex. achats@entreprise.fr" class="admin-ref-inp">
-          </div>
-          <div>
-            <label style="visibility:hidden">_</label>
-            <button id="admin-btn-mail-achats" class="btn-modale btn-modale-vert">Enregistrer</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- Comptes -->
-      <div id="admin-panel-comptes" class="admin-panel" style="display:none">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
-          <h3 class="admin-panel-titre" style="margin-bottom:0;border-bottom:none;padding-bottom:0">Gestion des comptes</h3>
-          <button class="btn-modale btn-modale-vert" onclick="ouvrirCreation()">+ Ajouter un compte</button>
-        </div>
-        <div class="cpt-table-wrap">
-          <table class="cpt-table">
-            <colgroup>
-              <col class="cpt-col-email"><col class="cpt-col-prenom"><col class="cpt-col-nom">
-              <col class="cpt-col-profil"><col class="cpt-col-statut"><col class="cpt-col-actions">
-            </colgroup>
-            <thead>
-              <tr>
-                <th data-tri="email">Email <span class="tri-fleche"></span></th>
-                <th data-tri="prenom">Prénom <span class="tri-fleche"></span></th>
-                <th data-tri="nom">Nom <span class="tri-fleche"></span></th>
-                <th data-tri="profil">Profil <span class="tri-fleche"></span></th>
-                <th data-tri="actif">Statut <span class="tri-fleche"></span></th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody id="comptes-tbody">
-              <tr><td colspan="6" class="vide" style="padding:20px;text-align:center;color:#aaa">Chargement…</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-
-      <div id="admin-panel-recents" class="admin-panel" style="display:none">
-        <h3 class="admin-panel-titre">Modifications récentes</h3>
-        <div style="margin-bottom:12px;display:flex;gap:8px;align-items:center">
-          <span style="font-size:13px;color:#666">Période :</span>
-          <button class="sous-onglet-arc actif" data-recents-periode="24h">24 h</button>
-          <button class="sous-onglet-arc" data-recents-periode="7j">7 jours</button>
-          <button class="sous-onglet-arc" data-recents-periode="30j">30 jours</button>
-          <button class="sous-onglet-arc" data-recents-periode="tout">Toutes dates</button>
-        </div>
-        <div id="recents-contenu">
-          <div style="padding:24px;color:#aaa;font-style:italic">Chargement…</div>
-        </div>
-      </div>
-
-      <!-- Sauvegarde -->
-      <div id="admin-panel-sauvegarde" class="admin-panel" style="display:none">
-        <h3 class="admin-panel-titre">Sauvegarde &amp; Restauration</h3>
-
-        <!-- Sauvegarder -->
-        <div class="backup-section">
-          <h4>Sauvegarder</h4>
-          <p class="admin-panel-desc">Sélectionnez les tables à inclure dans le fichier JSON daté. Conservez ce fichier en lieu sûr.</p>
-          <div class="backup-chk-groupe">Données</div>
-          <div class="backup-chk-liste">
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-stock-profils" checked> Stock — Profilés <small>(+ historique)</small></label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-stock-toles" checked> Stock — Tôles <small>(+ historique)</small></label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-consommables" checked> Consommables <small>(+ mouvements)</small></label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-demandes" checked> Demandes</label>
-          </div>
-          <div class="backup-chk-groupe">Configuration</div>
-          <div class="backup-chk-liste">
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-racks" checked> Zones de stockage</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-chantiers" checked> Chantiers</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-fournisseurs" checked> Fournisseurs</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-debits" checked> Débits de barres</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-repartitions" checked> Calculs de tôles</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-commandes" checked> Commandes</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-bkp-config" checked> Configuration</label>
-          </div>
-          <button id="btn-backup-export" class="btn-action btn-rouge">⬇ Télécharger la sauvegarde</button>
-        </div>
-
-        <!-- Restaurer -->
-        <div class="backup-section">
-          <h4>Restaurer</h4>
-          <p class="admin-panel-desc">Chargez un fichier .json, choisissez les tables à restaurer puis confirmez.</p>
-          <input type="file" id="input-backup-file" accept=".json" style="display:none">
-          <button onclick="document.getElementById('input-backup-file').click()" class="btn-action btn-gris">📂 Choisir un fichier backup (.json)</button>
-          <div id="backup-restore-recap" style="margin-top:16px"></div>
-        </div>
-
-        <!-- Remise à zéro -->
-        <div class="backup-danger-zone">
-          <div class="backup-danger-titre">⚠ Zone dangereuse</div>
-          <h4 style="margin:0 0 8px;font-size:14px;color:#c0392b">Remise à zéro</h4>
-          <p class="admin-panel-desc" style="color:#555;margin-bottom:10px">
-            Supprime définitivement les éléments cochés.
-            <strong style="color:#c0392b">Action irréversible — sauvegardez d'abord.</strong>
-          </p>
-          <div class="backup-chk-groupe">Données</div>
-          <div class="backup-chk-liste">
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-stock-profils"> Stock — Profilés <small>(+ historique)</small></label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-stock-toles"> Stock — Tôles <small>(+ historique)</small></label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-consommables"> Consommables <small>(+ mouvements)</small></label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-demandes"> Demandes</label>
-          </div>
-          <div class="backup-chk-groupe">Configuration</div>
-          <div class="backup-chk-liste">
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-racks"> Zones de stockage</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-chantiers"> Chantiers</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-fournisseurs"> Fournisseurs</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-debits"> Débits de barres</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-repartitions"> Calculs de tôles</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-commandes"> Commandes</label>
-            <label class="backup-chk-item"><input type="checkbox" id="chk-raz-config"> Configuration</label>
-          </div>
-          <button id="btn-reset-stock" class="btn-action btn-rouge">⚠ Supprimer la sélection</button>
-          <div id="reset-resultat" style="display:none;margin-top:14px;padding:10px;background:#fff5f5;border:1px solid #fcc;border-radius:4px"></div>
-        </div>
-
-      </div>
-
-    </div>
+    <dialog id="ad-dialogue"></dialog>
   </div><!-- fin #section-admin -->
 
   <div class="app-version">v2026.07.15</div>
@@ -3538,71 +3135,6 @@
     </div>
   </div>
 
-  <!-- ── Modales gestion des comptes ──────────────────────────── -->
-  <div id="m-compte" class="modale-bg" onclick="bgClose(event,'m-compte')">
-    <div class="modale" onclick="event.stopPropagation()">
-      <div class="modale-titre" id="m-compte-titre">Nouveau compte</div>
-      <div class="note-info" id="m-compte-info" style="display:none"></div>
-      <div class="champ">
-        <label for="mc-email">Email *</label>
-        <input type="email" id="mc-email" placeholder="ex : p.dupont@entreprise.fr" autocapitalize="none" spellcheck="false">
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-        <div class="champ">
-          <label for="mc-prenom">Prénom</label>
-          <input type="text" id="mc-prenom" placeholder="ex : Pierre">
-        </div>
-        <div class="champ">
-          <label for="mc-nom">Nom *</label>
-          <input type="text" id="mc-nom" placeholder="ex : Dupont">
-        </div>
-      </div>
-      <div class="champ">
-        <label for="mc-profil">Profil *</label>
-        <select id="mc-profil">
-          <option value="consultation">Consultation — lecture seule</option>
-          <option value="gestion">Gestion — ajouts soumis à validation</option>
-          <option value="administration">Administration — accès complet</option>
-        </select>
-      </div>
-      <div class="msg-erreur-modale" id="mc-erreur"></div>
-      <div class="modale-footer">
-        <button class="btn-modale btn-modale-gris" onclick="fermerM('m-compte')">Annuler</button>
-        <button class="btn-modale btn-modale-rouge" onclick="sauvegarderCompte()">Enregistrer</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="m-mdp" class="modale-bg" onclick="bgClose(event,'m-mdp')">
-    <div class="modale" onclick="event.stopPropagation()">
-      <div class="modale-titre">Réinitialiser le mot de passe</div>
-      <div class="note-info">
-        Un email de réinitialisation sera envoyé à l'utilisateur, qui choisira
-        lui-même son nouveau mot de passe.
-      </div>
-      <p style="font-size:13px;color:#555;margin-bottom:14px">
-        Envoyer le lien à <strong id="mdp-nom-compte"></strong> (<span id="mdp-email-compte"></span>) ?
-      </p>
-      <div class="msg-erreur-modale" id="mdp-erreur"></div>
-      <div class="modale-footer">
-        <button class="btn-modale btn-modale-gris" onclick="fermerM('m-mdp')">Annuler</button>
-        <button class="btn-modale btn-modale-rouge" onclick="sauvegarderMdp()">Envoyer le lien</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="m-supprimer-compte" class="modale-bg" onclick="bgClose(event,'m-supprimer-compte')">
-    <div class="modale" onclick="event.stopPropagation()">
-      <div class="modale-titre">Supprimer le compte</div>
-      <div class="note-danger">⚠ Cette action est irréversible.</div>
-      <p style="font-size:13px;color:#555;margin-bottom:16px">Supprimer le compte <strong id="sup-nom-compte"></strong> ?</p>
-      <div class="modale-footer">
-        <button class="btn-modale btn-modale-gris" onclick="fermerM('m-supprimer-compte')">Annuler</button>
-        <button class="btn-modale btn-modale-rouge" onclick="confirmerSuppression()">Supprimer</button>
-      </div>
-    </div>
-  </div>
-
   <!-- ══════════════════════════════════════════════════════════════
        MODALE — ACTION GROUPÉE (chantier / lieu)
        ══════════════════════════════════════════════════════════════ -->
@@ -3687,17 +3219,18 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
-  <script src="../js/supabase.js?v=20261222c"></script>
+  <script src="../js/supabase.js?v=20261270"></script>
   <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
   <script src="../auth/auth.js?v=20261222"></script>
   <script src="../js/profils-utils.js?v=20260422"></script>
-  <script src="../js/comptes.js?v=20260505"></script>
   <script src="../js/calculs-stock.js?v=20261241"></script>
   <script src="../js/sortir.js?v=20261250"></script>
   <script src="../js/calculs-chantiers.js?v=20261250"></script>
-  <script src="../js/chantiers.js?v=20261251"></script>
+  <script src="../js/chantiers.js?v=20261270"></script>
   <script src="../js/suivi.js?v=20261251"></script>
-  <script src="../js/stock.js?v=20261251"></script>
+  <script src="../js/calculs-admin.js?v=20261270"></script>
+  <script src="../js/admin.js?v=20261270"></script>
+  <script src="../js/stock.js?v=20261270"></script>
 
 </body>
 </html>

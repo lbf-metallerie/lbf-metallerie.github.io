@@ -139,7 +139,7 @@ const Commandes = (() => {
     mail() {
       const c = E.ouverte || _brouillon(), envoyee = c.etat !== 'brouillon', m = C.mail(c, _nom()), tel = _tel();
       return `${envoyee ? _retour('detail', 'La commande') : _retour('cours', 'Ma commande')}<h3>Le mail</h3>
-        <div class="cmd-mail"><p><small>À</small> ${_e(E.adresse || 'adresse à renseigner dans Administration → Fournisseurs')}</p><p><small>Objet</small> ${_e(m.objet)}</p><div>${CommandeMail.html(m, LOGO)}</div></div>
+        <div class="cmd-mail"><p><small>À</small> ${_e(E.adresse || 'adresse à renseigner dans Administration → Fournisseurs et achats')}</p><p><small>Objet</small> ${_e(m.objet)}</p><div>${CommandeMail.html(m, LOGO)}</div></div>
         ${E.envoi ? `<div class="cmd-info">${E.envoi}</div><h3>Le mail est parti ?</h3>${_bouton('envoyee', 'Oui, commande demandée', 'btn-rouge cmd-grand')}${_bouton('pas-envoyee', 'Pas encore', 'btn-gris cmd-grand')}`
           : `${_bouton('envoyer', tel ? 'Copier et ouvrir ma messagerie' : 'Ouvrir dans Outlook', 'btn-rouge cmd-grand')}${tel ? '<p class="cmd-aide">Le mail est copié avec ses tableaux : dans la messagerie, appuyez longuement dans le message puis « Coller ».</p>' : ''}
             <div class="cmd-deux">${_bouton('copier', 'Copier seulement')}${_bouton('texte', 'Ouvrir en texte simple')}</div>${envoyee ? '' : _bouton('envoyee', 'Déjà envoyé : passer en « Demandée »', 'btn-gris cmd-grand')}`}`;
