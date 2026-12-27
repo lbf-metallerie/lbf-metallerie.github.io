@@ -4,7 +4,7 @@
  */
 const Chantiers = (() => {
   'use strict';
-  const E = { ouvert: '', par: 'date', requete: '', commandes: null, lecture: null };
+  const E = { ouvert: '', par: 'date', requete: '', choix: null, commandes: null, lecture: null };
   const FAMILLES = { profil: 'Profilés', tole: 'Tôles', conso: 'Consommables' };
   let ctx = null, zone = null;
 
@@ -15,6 +15,7 @@ const Chantiers = (() => {
   const _kg = v => v ? CalculsStock.formatPoids(v) : '';
   const _bilan = nom => CalculsChantiers.bilan(nom, { ...ctx.donnees(), commandes: E.commandes || [] }, { nom: ctx.nom, kg: ctx.kg });
   const _aFaire = b => b.reserves.length + b.demandes.length;
+  const _kgAffecte = b => b.affectes.reduce((s, x) => s + ctx.kg(x), 0);
   const _taille = b => b.categorie === 'profil' ? `${_nb(b.longueur_m || 0)} m` : _pl(b.quantite, 'tôle');
 
   /** Chantiers actifs, plus ceux qui ont encore quelque chose d'enregistré. */
@@ -27,8 +28,15 @@ const Chantiers = (() => {
   function _htmlListe() {
     const tous = _liste().map(x => ({ ...x, texte: [x.c.nom, x.c.numero_affaire, x.c.ville].join(' ') }));
     const l = E.requete.trim() ? CalculsStock.chercher(tous, E.requete) : tous;
-    return l.map(({ c, b }) => `<button type="button" class="ch-carte${_aFaire(b) ? ' faire' : ''}" data-ch="ouvrir" data-v="${_e(c.nom)}"><span><strong>${_e(c.nom)}</strong><small>${_e([c.numero_affaire, c.ville, c.ferme ? 'retiré de la liste des chantiers' : ''].filter(Boolean).join(' · '))}</small>
+    return l.map(({ c, b }) => `<button type="button" class="ch-carte${_aFaire(b) ? ' faire' : ''}" data-ch="${E.choix ? 'cocher' : 'ouvrir'}" data-v="${_e(c.nom)}"${E.choix ? ` aria-pressed="${E.choix.has(c.nom)}"` : ''}>${E.choix ? `<i class="ch-coche">${E.choix.has(c.nom) ? '✓' : ''}</i>` : ''}<span><strong>${_e(c.nom)}</strong><small>${_e([c.numero_affaire, c.ville, c.ferme ? 'retiré de la liste des chantiers' : ''].filter(Boolean).join(' · '))}</small>
       <small>${[b.affectes.length && `${_pl(b.affectes.length, 'article')} en attente`, b.kg && `${_kg(b.kg)} sortis`].filter(Boolean).join(' · ') || 'Rien pour le moment'}</small></span>${_aFaire(b) ? `<em>${_aFaire(b)} à faire</em>` : ''}</button>`).join('') || '<p class="ch-vide">Aucun chantier trouvé.</p>';
+  }
+
+  /** Total de tous les chantiers, et choix de ceux à imprimer ensemble. */
+  function _htmlBilan() {
+    if (E.choix) return `<div class="ch-bilan"><p>Touchez les chantiers à imprimer.</p><button type="button" class="ch-bouton" data-ch="tous">Tous</button><button type="button" class="ch-bouton" data-ch="annuler">Annuler</button><button type="button" class="ch-bouton rouge" data-ch="imprimer-choix"${E.choix.size ? '' : ' disabled'}>Imprimer (${E.choix.size})</button></div>`;
+    const l = _liste(), sorti = l.reduce((s, x) => s + x.b.kg, 0), attente = l.reduce((s, x) => s + _kgAffecte(x.b), 0);
+    return `<div class="ch-bilan"><p><b>${_kg(sorti) || '0 kg'}</b> sortis, <b>${_kg(attente) || '0 kg'}</b> en attente</p><button type="button" class="ch-bouton" data-ch="choisir">Imprimer le bilan</button></div>`;
   }
 
   function _htmlFaire(b) {
@@ -52,7 +60,7 @@ const Chantiers = (() => {
     return `<button type="button" class="ch-retour" data-ch="retour">← Chantiers</button>
       <header class="ch-titre"><div><h2>${_e(nom)}</h2><p>${_e(c ? [c.numero_affaire, c.ville].filter(Boolean).join(' · ') : 'Retiré de la liste des chantiers')}</p></div><button type="button" class="ch-bouton" data-ch="imprimer">Imprimer</button></header>
       <div class="ch-actions"><button type="button" class="ch-bouton rouge" data-ch="sortir"${actif}>Sortir</button><button type="button" class="ch-bouton" data-ch="debiter"${actif}>Débiter</button><button type="button" class="ch-bouton" data-ch="affecter"${actif}>Affecter</button></div>
-      <div class="ch-chiffres"><p><b>${_kg(b.kg) || '0 kg'}</b>sortis</p><p><b>${b.affectes.length}</b>en attente</p><p><b>${E.commandes ? demandees : '…'}</b>en commande</p></div>
+      <div class="ch-chiffres"><p><b>${_kg(b.kg) || '0 kg'}</b>sortis</p><p><b>${b.affectes.length}</b>en attente${b.affectes.length ? `<br>${_kg(_kgAffecte(b))}` : ''}</p><p><b>${E.commandes ? demandees : '…'}</b>en commande</p></div>
       ${_aFaire(b) ? `<h3>À faire</h3>${_htmlFaire(b)}` : ''}
       <h3>Affecté, pas encore sorti</h3>${b.affectes.length ? `<div class="ch-table">${b.affectes.map(x => `<button type="button" data-ch="fiche" data-v="${_e(x.id)}"><strong>${_e(ctx.nom(x))}</strong><b>${_taille(x)}</b><small>${_e([x.lieu_stockage, x.id, x.categorie === 'tole' ? `${x.largeur_mm}×${x.longueur_mm}` : ''].filter(Boolean).join(' · '))}</small></button>`).join('')}</div>
         ${c ? '<button type="button" class="ch-bouton ch-large" data-ch="tout">Tout sortir</button>' : ''}` : '<p class="ch-vide">Rien d\'affecté à ce chantier.</p>'}
@@ -64,7 +72,7 @@ const Chantiers = (() => {
   function rendre(z) {
     zone = z;
     const champ = document.getElementById('ch-recherche'), actif = champ && document.activeElement === champ;
-    zone.innerHTML = `<div class="ch-page">${E.ouvert ? _htmlPage(E.ouvert) : `<input type="search" id="ch-recherche" value="${_e(E.requete)}" placeholder="Nom, ville ou numéro" aria-label="Chercher un chantier" autocomplete="off"><div id="ch-liste">${_htmlListe()}</div>`}</div>`;
+    zone.innerHTML = `<div class="ch-page">${E.ouvert ? _htmlPage(E.ouvert) : `<input type="search" id="ch-recherche" value="${_e(E.requete)}" placeholder="Nom, ville ou numéro" aria-label="Chercher un chantier" autocomplete="off">${_htmlBilan()}<div id="ch-liste">${_htmlListe()}</div>`}</div>`;
     if (actif && !E.ouvert) { const c = document.getElementById('ch-recherche'); c.focus(); c.setSelectionRange(c.value.length, c.value.length); }
     if (!zone.dataset.chantiers) { zone.dataset.chantiers = '1'; _attacher(); }
     if (!E.commandes && !E.lecture) E.lecture = window.SB.lire('commandes', { colonnes: 'etat,lignes', order: 'modifie_le.desc', limit: 200 })
@@ -88,7 +96,12 @@ const Chantiers = (() => {
         case 'retour':   E.ouvert = ''; break;
         case 'par':      E.par = v; return rendre(zone);
         case 'fiche':    return ctx.fiche(v);
-        case 'imprimer': return ctx.imprimer(E.ouvert);
+        case 'imprimer': return ctx.imprimer([E.ouvert]);
+        case 'choisir':  E.choix = new Set(); break;
+        case 'annuler':  E.choix = null; break;
+        case 'tous':     { const l = _liste().filter(x => x.b.kg || x.b.sorties.length || x.b.affectes.length).map(x => x.c.nom); E.choix = new Set(E.choix.size === l.length ? [] : l); return rendre(zone); }
+        case 'cocher':   if (!E.choix.delete(v)) E.choix.add(v); return rendre(zone);
+        case 'imprimer-choix': { const l = _liste().map(x => x.c.nom).filter(n => E.choix.has(n)); E.choix = null; ctx.imprimer(l); break; }
         case 'debiter':  window.location.href = `bibliotheque.html?outil=debit&chantier=${encodeURIComponent(E.ouvert)}`; return;
         case 'sortir':   return ctx.sortir(E.ouvert, []);
         case 'affecter': return ctx.affecter(E.ouvert);
