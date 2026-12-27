@@ -1,6 +1,7 @@
 /**
  * sortir.js — Écran « Sortir » (stock.html) : barres, tôles et consommables vers un chantier, en une fois.
  * Trois étapes : le chantier, les articles (familles, sections, « + »), puis les quantités.
+ * Le même écran sert à affecter des barres et des tôles à un chantier (mode « affecter », sans quantités).
  * Compte consultation : le même écran sert à demander des barres et des tôles.
  * ctx : accès aux données et aux fonctions de stock.js. Contrôles : CalculsStock.verifierPanier.
  */
@@ -8,7 +9,7 @@ const Sortir = (() => {
   'use strict';
   const CLE = 'lbf_sortie', MAX = 60, DEPLIES = 12;   // peu d'articles : sections dépliées d'office
   const TYPES = { barre: 'Profilés', tole: 'Tôles', conso: 'Consommables' };
-  const E = { panier: new Map(), chantier: '', etape: 'chantier', type: 'barre', famille: '', bascules: new Set(), requete: '', fini: null, occupe: false };
+  const E = { mode: 'sortir', enAttente: null, panier: new Map(), chantier: '', etape: 'chantier', type: 'barre', famille: '', bascules: new Set(), requete: '', fini: null, occupe: false };
   let ctx = null;
 
   const _el = id => document.getElementById('sortir-' + id);
@@ -16,6 +17,8 @@ const Sortir = (() => {
   const _nb = v => v.toLocaleString('fr-FR', { maximumFractionDigits: 3 });
   const _pl = (n, m) => `${n} ${m}${n > 1 ? 's' : ''}`;
   const _demande = () => !Auth.hasRight('can_edit');
+  const _affecter = () => E.mode === 'affecter';
+  const _sansQuantite = () => _demande() || _affecter();   // barres et tôles entières, sans consommables
   const _lire = v => parseFloat(String(v).replace(/\s/g, '').replace(',', '.'));
 
   /** Tout ce qui peut sortir : { type, id, e, nom, famille, section, detail, dispo, libre }. */
@@ -27,12 +30,12 @@ const Sortir = (() => {
       if (!(reste > 0)) return;
       const affecte = b.disponibilite === 'affecte' ? b.chantier_affectation : '';
       const ailleurs = affecte && _choisi() && affecte !== _choisi() ? `Affecté à ${ctx.chantier(affecte)}` : '';
-      const bloque = demande ? (affecte ? `Affecté à ${ctx.chantier(affecte)}` : ctx.demandee(b.id) ? 'Déjà demandé' : '') : profil && ctx.debitDe(b.id) ? `Débit « ${ctx.debitDe(b.id)} »` : ailleurs;
+      const bloque = _affecter() && affecte ? `Affecté à ${ctx.chantier(affecte)}` : demande ? (affecte ? `Affecté à ${ctx.chantier(affecte)}` : ctx.demandee(b.id) ? 'Déjà demandé' : '') : profil && ctx.debitDe(b.id) ? `Débit « ${ctx.debitDe(b.id)} »` : ailleurs;
       liste.push({ type: profil ? 'barre' : 'tole', id: b.id, e: b, nom: ctx.nom(b), affecte, bloque,
         famille: profil ? b.section_type : `${b.epaisseur_mm} mm`, section: ctx.nom(b), dispo: profil ? `${_nb(b.longueur_m)} m` : _pl(b.quantite, 'tôle'),
         detail: [b.lieu_stockage, b.id, profil ? '' : `${b.largeur_mm}×${b.longueur_mm}`, b.classe_acier, b.is_chute ? 'chute' : ''].filter(Boolean).join(' · ') });
     });
-    if (!demande) ctx.consommables().forEach(c => liste.push({ type: 'conso', id: c.id, e: c, nom: c.description, famille: c.categorie, dispo: `${c.qte || 0} en stock`,
+    if (!_sansQuantite()) ctx.consommables().forEach(c => liste.push({ type: 'conso', id: c.id, e: c, nom: c.description, famille: c.categorie, dispo: `${c.qte || 0} en stock`,
       detail: [c.categorie, c.reference].filter(Boolean).join(' · '), bloque: c.qte > 0 ? '' : 'Rupture' }));
     return liste;
   }
@@ -47,6 +50,26 @@ const Sortir = (() => {
     _garder();
   }
 
+  /** Change d'usage ; une sortie commencée est mise de côté le temps d'une affectation. */
+  function choisirMode(mode) {
+    if (mode === E.mode) return;
+    if (mode === 'affecter') { E.enAttente = { panier: E.panier, chantier: E.chantier, etape: E.etape }; Object.assign(E, { panier: new Map(), chantier: '', etape: 'chantier' }); }
+    else Object.assign(E, E.enAttente, { enAttente: null });
+    Object.assign(E, { mode, fini: null, requete: '', famille: '', type: E.type === 'conso' ? 'barre' : E.type });
+    E.bascules.clear();
+    const champ = document.getElementById('sortir-recherche');
+    if (champ) champ.value = '';
+  }
+
+  /** Ouvre l'écran pour un chantier donné, avec des articles déjà choisis s'il y en a. */
+  function pour(chantier, ids, mode = 'sortir') {
+    choisirMode(mode);
+    Object.assign(E, { fini: null, requete: '', etape: 'choix' });
+    _poserChantier(chantier);
+    _garder();
+    if (ids.length) ajouter(ids);
+  }
+
   /** Reprend des éléments cochés dans le stock. */
   function ajouter(ids) {
     const parId = new Map(_articles().map(a => [a.id, a])), refus = [];
@@ -57,6 +80,7 @@ const Sortir = (() => {
   }
 
   function _garder() {
+    if (_affecter()) return;
     try { sessionStorage.setItem(CLE, JSON.stringify({ panier: [...E.panier.values()], chantier: _choisi() })); } catch {}
     Navigation.sortie(E.panier.size);
   }
@@ -135,7 +159,7 @@ const Sortir = (() => {
     return [...E.panier.values()].map(l => {
       const a = parId.get(l.id), id = _e(l.id);
       const tete = `<div class="sortir-tete"><div><strong>${_e(a.nom)}</strong><small>${_e(a.detail)}</small>${a.affecte ? `<em>Affecté : ${_e(ctx.chantier(a.affecte))}</em>` : ''}</div><button type="button" data-prendre="${id}" aria-label="Retirer ${_e(a.nom)} ${id}">✕</button></div>`;
-      if (_demande()) return `<div class="sortir-ligne">${tete}</div>`;
+      if (_sansQuantite()) return `<div class="sortir-ligne">${tete}${_affecter() ? `<small>${_e(a.dispo)}</small>` : ''}</div>`;
       if (l.type === 'barre') return `<div class="sortir-ligne">${tete}<div class="sortir-saisie"><label>Longueur utilisée (m), sur ${_nb(a.e.longueur_m)} m<input inputmode="decimal" data-qte="${id}" value="${_e(l.qte)}"></label><button type="button" data-toute="${id}">Toute</button></div>
         <div class="sortir-reste" data-reste="${id}">${_htmlReste(l, a)}</div></div>`;
       return `<div class="sortir-ligne">${tete}<div class="sortir-saisie"><span>Nombre, sur ${l.type === 'tole' ? a.e.quantite : a.e.qte}</span><div class="sortir-nb"><button type="button" data-moins="${id}" aria-label="Un de moins">−</button><input inputmode="numeric" data-qte="${id}" value="${_e(l.qte)}" aria-label="Nombre, ${_e(a.nom)}"><button type="button" data-plus="${id}" aria-label="Un de plus">+</button></div></div>
@@ -153,6 +177,8 @@ const Sortir = (() => {
 
   function _rendreChoix() {
     const x = _el('familles').scrollLeft;
+    const conso = _el('types').querySelector('[data-type=conso]');
+    if (conso) conso.hidden = _affecter();
     _el('types').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.type === E.type && !E.requete));
     _el('familles').innerHTML = E.requete ? '' : _htmlFamilles();
     _el('familles').scrollLeft = x;
@@ -165,7 +191,7 @@ const Sortir = (() => {
     const n = E.panier.size, b = _el('valider');
     b.parentElement.hidden = !n || E.etape === 'chantier';
     b.parentElement.classList.toggle('fixe', !_enChoix());   // à la fin de la page au moment de valider
-    b.textContent = _enChoix() ? `Continuer (${n})` : _demande() ? (n > 1 ? `Envoyer ${n} demandes` : 'Envoyer la demande') : `Sortir ${_pl(n, 'article')}`;
+    b.textContent = _enChoix() ? `Continuer (${n})` : _demande() ? (n > 1 ? `Envoyer ${n} demandes` : 'Envoyer la demande') : `${_affecter() ? 'Affecter' : 'Sortir'} ${_pl(n, 'article')}`;
     b.disabled = E.occupe || !n;
   }
 
@@ -188,7 +214,7 @@ const Sortir = (() => {
     const z = document.getElementById('zone-sortir'), demande = _demande();
     if (!z.dataset.pret) {
       z.dataset.pret = '1';
-      z.innerHTML = `<h2>${demande ? 'Demander' : 'Sortir du stock'}</h2><div id="sortir-fini" class="sortir-fini" role="status" hidden></div>
+      z.innerHTML = `<h2 id="sortir-page"></h2><div id="sortir-fini" class="sortir-fini" role="status" hidden></div>
         <div id="sortir-etape-chantier"><h3>Pour quel chantier ?</h3><input type="search" id="sortir-chantier-filtre" autocomplete="off" placeholder="Nom, ville ou numéro" aria-label="Chercher un chantier"><div id="sortir-chantiers"></div>
           ${demande ? '' : `<details id="sortir-nouveau"><summary>+ Nouveau chantier</summary><div class="sortir-deux"><label>Nom<input id="sortir-nouv-nom" maxlength="80"></label><label>N° d'affaire<input id="sortir-nouv-numero" maxlength="40"></label><label>Ville<input id="sortir-nouv-ville" maxlength="60"></label><button type="button" id="sortir-creer">Créer</button></div></details>`}</div>
         <p id="sortir-pour" hidden><span>Pour <strong id="sortir-pour-nom"></strong></span><button type="button" id="sortir-changer">Changer</button></p>
@@ -201,13 +227,8 @@ const Sortir = (() => {
           <p id="sortir-erreur" role="alert"></p></div>
         <div class="sortir-pied"><button type="button" id="sortir-valider"></button></div>`;
       _attacher(z);
-      try {
-        const s = JSON.parse(sessionStorage.getItem(CLE)) || {};
-        (s.panier || []).forEach(l => { if (!E.panier.has(l.id)) E.panier.set(l.id, l); });
-        E.chantier ||= s.chantier || '';
-      } catch {}
-      if (E.chantier) E.etape = E.panier.size ? 'bilan' : 'choix';
     }
+    _el('page').textContent = demande ? 'Demander' : _affecter() ? 'Affecter à un chantier' : 'Sortir du stock';
     if (!ctx.chantiers().some(c => c.nom === E.chantier)) E.chantier = '';
     _rendreFini();
     _aller(E.etape);
@@ -220,7 +241,7 @@ const Sortir = (() => {
 
   function _rendrePanier() {
     _el('panier').innerHTML = _htmlPanier();
-    _el('titre').textContent = `${_demande() ? 'Ma demande' : 'Ma sortie'}${E.panier.size ? ` (${E.panier.size})` : ''}`;
+    _el('titre').textContent = `${_demande() ? 'Ma demande' : _affecter() ? 'À affecter' : 'Ma sortie'}${E.panier.size ? ` (${E.panier.size})` : ''}`;
     if (!E.panier.size && E.etape === 'bilan') return _aller('choix');
     _erreur('');
     _rendrePied();
@@ -233,7 +254,7 @@ const Sortir = (() => {
     const parId = new Map(_articles().map(a => [a.id, a])), chantier = _choisi();
     if ([...E.panier.keys()].some(id => !parId.has(id))) { _rendrePanier(); return _erreur('Un article n\'est plus disponible : il a été retiré. Vérifiez puis validez.'); }
     const lignes = [...E.panier.values()].map(l => ({ ...l, e: parId.get(l.id).e, nom: `${parId.get(l.id).nom}${l.type === 'conso' ? '' : ` (${l.id})`}`, affecte: parId.get(l.id).affecte, qte: _lire(l.qte), largeur: _lire(l.largeur), longueur: _lire(l.longueur) }));
-    const probleme = _demande() ? (chantier ? null : 'Choisissez le chantier.') : CalculsStock.verifierPanier(lignes, chantier, ctx.chantier);
+    const probleme = _sansQuantite() ? (chantier ? null : 'Choisissez le chantier.') : CalculsStock.verifierPanier(lignes, chantier, ctx.chantier);
     if (probleme) return _erreur(probleme);
     E.occupe = true;
     _erreur('');
@@ -244,6 +265,8 @@ const Sortir = (() => {
         const remarque = _el('remarque').value.trim();
         for (const l of lignes) { await ctx.demander(l.id, chantier, remarque); faits.push(l); E.panier.delete(l.id); _garder(); }
         _el('remarque').value = '';
+      } else if (_affecter()) {
+        for (const l of lignes) { await ctx.affecter(l.id, chantier); faits.push(l); E.panier.delete(l.id); }
       } else {
         await ctx.sortir(chantier, lignes.map(l => l.type === 'barre' ? { type: 'barre', id: l.id, utilisee: l.qte, garder: l.garder }
           : { type: l.type, id: l.id, qte: l.qte, ...(l.chute && { chute_largeur: l.largeur, chute_longueur: l.longueur }) }));
@@ -251,11 +274,11 @@ const Sortir = (() => {
       }
       E.panier.clear();
       _poserChantier('');
-      E.fini = `<strong>${_demande() ? 'Demande envoyée' : 'Sortie enregistrée'} : ${_e(ctx.chantier(chantier))}</strong><ul>${faits.map(l => `<li>${_e(_demande() ? l.nom : l.type === 'barre' ? `${l.nom}, ${_nb(l.qte)} m` : `${l.qte} × ${l.nom}`)}</li>`).join('')}</ul>`;
+      E.fini = `<strong>${_demande() ? 'Demande envoyée' : _affecter() ? 'Affecté' : 'Sortie enregistrée'} : ${_e(ctx.chantier(chantier))}</strong><ul>${faits.map(l => `<li>${_e(_sansQuantite() ? l.nom : l.type === 'barre' ? `${l.nom}, ${_nb(l.qte)} m` : `${l.qte} × ${l.nom}`)}</li>`).join('')}</ul>${_demande() ? '' : `<button type="button" data-voir="${_e(chantier)}">Voir le chantier</button>`}`;
       E.etape = 'chantier';
     } catch (e) {
       const message = String(e.message || '').replace(/^Erreur [^:]*: /, ''), reseau = !navigator.onLine || /fetch|network|load failed/i.test(message);
-      setTimeout(() => _erreur(`${faits.length ? `${_pl(faits.length, 'demande')} envoyée${faits.length > 1 ? 's' : ''}, la suite a échoué` : 'Rien n\'a été enregistré'}. ${reseau ? 'Vérifiez la connexion puis réessayez.' : message}`));
+      setTimeout(() => _erreur(`${faits.length ? `${_pl(faits.length, _demande() ? 'demande' : 'article')} enregistré${_demande() ? 'e' : ''}${faits.length > 1 ? 's' : ''}, la suite a échoué` : 'Rien n\'a été enregistré'}. ${reseau ? 'Vérifiez la connexion puis réessayez.' : message}`));
     }
     E.occupe = false;
     _garder();
@@ -289,6 +312,7 @@ const Sortir = (() => {
       if (!b || b.disabled) return;
       const d = b.dataset;
       if (b.id === 'sortir-valider') return _valider();
+      if (d.voir) return ctx.voirChantier(d.voir);
       if (d.chantier) return _choisirChantier(d.chantier);
       if (b.id === 'sortir-changer') { _aller('chantier'); return; }
       if (b.id === 'sortir-creer') { b.disabled = true; _creerChantier().finally(() => { b.disabled = false; }); return; }
@@ -314,8 +338,15 @@ const Sortir = (() => {
 
   function monter(contexte) {
     ctx = contexte;
-    try { Navigation.sortie((JSON.parse(sessionStorage.getItem(CLE))?.panier || []).length); } catch {}
+    // Une sortie commencée survit à un rechargement de la page
+    try {
+      const s = JSON.parse(sessionStorage.getItem(CLE)) || {};
+      E.panier = new Map((s.panier || []).map(l => [l.id, l]));
+      E.chantier = s.chantier || '';
+      if (E.chantier) E.etape = E.panier.size ? 'bilan' : 'choix';
+    } catch {}
+    Navigation.sortie(E.panier.size);
   }
 
-  return { monter, rendre, ajouter };
+  return { monter, rendre, ajouter, pour, choisirMode };
 })();

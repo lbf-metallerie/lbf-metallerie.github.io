@@ -33,7 +33,7 @@ begin
         nom := c.description;
         if coalesce((e->>'qte')::int, 0) < 1 or (e->>'qte')::int > coalesce(c.qte, 0) then raise exception 'il en reste % en stock', coalesce(c.qte, 0); end if;
         consos := consos || public.mouvementer_consommables(jsonb_build_array(jsonb_build_object('consommable_id', c.id, 'type', 'consommation', 'quantite', (e->>'qte')::int,
-          'date_mouvement', (now() at time zone 'Europe/Paris')::date, 'commentaire', format('Chantier %s', ch))));
+          'date_mouvement', (now() at time zone 'Europe/Paris')::date, 'chantier', ch)));
       else raise exception 'type inconnu'; end if;
     exception when raise_exception then raise exception '% : %', nom, sqlerrm;
     end;

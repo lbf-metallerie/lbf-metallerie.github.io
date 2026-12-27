@@ -410,6 +410,7 @@ const Stock = (() => {
     _majDatalistChantiers();
     _attacherEvenements();
     _monterSortir();
+    _monterChantiers();
     _initialiserModales();
     _initStickyTop();
 
@@ -697,6 +698,8 @@ const Stock = (() => {
       chantier: nom => _labelChantier(nom) || nom,
       demandee: id => _demandes.some(d => d.id_barre === id),
       debitDe: id => _debits.find(d => d.etat === 'reserve' && (d.reservations || []).some(x => x.id === id))?.nom || '',
+      affecter: _affecterElement,
+      voirChantier(nom) { _synTab = 'chantiers'; Chantiers.ouvrir(nom); _basculerOnglet('synthese'); },
       demander: (id, chantier, commentaire) => _creerDemande(id, chantier, commentaire, _identiteCompte()),
       async sortir(chantier, lignes) {
         const { lignes: stock, consommables } = await window.SB.rpc('sortir_panier', { p_chantier: chantier, p_lignes: lignes });
@@ -708,6 +711,41 @@ const Stock = (() => {
         _majAlerteSeuil();
       },
     });
+  }
+
+  /* ── Suivi → Chantiers (js/chantiers.js) ─────────────────────────── */
+
+  function _ouvrirSortie(chantier, ids, mode) {
+    Sortir.pour(chantier, ids, mode);
+    _basculerOnglet('sortir', true);
+  }
+
+  function _monterChantiers() {
+    if (!Auth.hasRight('can_edit')) return;
+    _synTab = 'chantiers';
+    Chantiers.monter({
+      donnees: () => ({ barres: _data.barres, debits: _debits, demandes: _demandes, mouvements: _consoMouvements, consommables: _consommables }),
+      chantiers: () => _chantiers, nom: _nomGroupe,
+      kg: b => b.categorie === 'profil' ? _poidsEffectifProfil(b) : b.poids_total_kg || 0,
+      fiche: id => _parId(id)?.categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id),
+      imprimer: nom => _imprimerBilanChantiers([nom]),
+      sortir: (nom, ids) => _ouvrirSortie(nom, ids),
+      affecter: nom => _ouvrirSortie(nom, [], 'affecter'),
+    });
+  }
+
+  /** Réserve une barre ou une tôle libre pour un chantier. Refusé si elle a été prise entre-temps. */
+  async function _affecterElement(id, chantier) {
+    const b = _parId(id), operateur = Auth.getSession()?.identifiant || 'inconnu';
+    const { data, error } = await window.SB.client.from(_tableStock(b))
+      .update({ disponibilite: 'affecte', chantier_affectation: chantier, date_modif: _dateAujourdhui(), modifie_par: operateur })
+      .eq('id', id).eq('statut', 'valide').eq('disponibilite', 'disponible').select();
+    if (error) throw error;
+    if (!data.length) throw new Error(`${id} n'est plus disponible.`);
+    _integrerLignes(data);
+    await _enregistrerHistorique(id, 'AFFECTATION', b.longueur_m, b.longueur_m, chantier, operateur, operateur, null, b.lieu_stockage || null,
+      _diffChamps([['Chantier affect.', '', _labelChantier(chantier) || chantier]]) || null);
+    _majBanniereRecents();
   }
 
   /* ── Menu commun (js/navigation.js) ──────────────────────────────── */
@@ -2936,7 +2974,9 @@ const Stock = (() => {
 
     // ── Rendu final ───────────────────────────────────────────────
     const adminSyn = Auth.hasRight('can_validate');
-    if (_synTab === 'bilan' && !adminSyn) _synTab = 'profils';
+    const gestion = Auth.hasRight('can_edit');
+    if (_synTab === 'bilan' && !adminSyn || _synTab === 'chantiers' && !gestion) _synTab = 'profils';
+    document.getElementById('syn-btn-chantiers').style.display = gestion ? '' : 'none';
 
     // Mettre à jour les boutons statiques du toolbar-synthese
     document.querySelectorAll('#toolbar-synthese .sous-onglet-arc').forEach(btn => {
@@ -2944,6 +2984,8 @@ const Stock = (() => {
     });
     const btnBilan = document.getElementById('syn-btn-bilan');
     if (btnBilan) btnBilan.style.display = adminSyn ? '' : 'none';
+
+    if (_synTab === 'chantiers') return Chantiers.rendre(zone);
 
     zone.innerHTML = `<div class="syn-page">${
       _synTab === 'bilan'   ? _contenuBilan()   :
@@ -3649,7 +3691,8 @@ ${hasT ? `
      ONGLETS
      ────────────────────────────────────────────────────────────── */
 
-  function _basculerOnglet(onglet) {
+  function _basculerOnglet(onglet, garderMode = false) {
+    if (onglet === 'sortir' && !garderMode) Sortir.choisirMode('sortir');
     if (onglet === 'archivees' && !Auth.hasRight('can_validate')) return;
     const precedent = _onglet;
     _onglet = onglet;
@@ -11982,6 +12025,8 @@ ${hasT ? `
           window.SB.mettreAJourFiltre('stock_toles', 'chantier_origine',     ancienNom, { chantier_origine:     nom }),
           window.SB.mettreAJourFiltre('stock_toles', 'chantier_affectation', ancienNom, { chantier_affectation: nom }),
           window.SB.mettreAJourFiltre('demandes',    'chantier_demande',     ancienNom, { chantier_demande:     nom }),
+          window.SB.mettreAJourFiltre('debits',      'chantier',             ancienNom, { chantier:             nom }),
+          window.SB.mettreAJourFiltre('consommables_mouvements', 'chantier', ancienNom, { chantier:             nom }),
         ]);
         _data.barres.forEach(b => {
           if (b.chantier_origine     === ancienNom) b.chantier_origine     = nom;
@@ -11990,6 +12035,7 @@ ${hasT ? `
         [..._demandes, ..._demandesToutes].forEach(d => {
           if (d.chantier_demande === ancienNom) d.chantier_demande = nom;
         });
+        [..._debits, ..._consoMouvements].forEach(x => { if (x.chantier === ancienNom) x.chantier = nom; });
         _filtrer();
       }
       const rows = await window.SB.lire('chantiers', { order: 'nom' });

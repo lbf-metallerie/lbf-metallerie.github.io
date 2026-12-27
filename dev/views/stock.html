@@ -249,6 +249,7 @@
     #zone-sortir :is(input:not([type=checkbox]), select, textarea) { min-height: 46px; padding: 8px 12px; border: 1px solid #bbb; border-radius: 8px; background: white; color: #222; font: 16px Tahoma, sans-serif; }
     .sortir-barre { position: relative; } .sortir-barre #sortir-recherche { width: 100%; height: 50px; padding: 0 50px 0 16px; border-width: 2px; font-size: 17px; } #sortir-recherche:focus { outline: none; border-color: var(--rouge); } #sortir-recherche::-webkit-search-cancel-button { display: none; }
     #sortir-vider { position: absolute; right: 4px; top: 3px; width: 44px; height: 44px; border: 0; background: none; font-size: 17px; cursor: pointer; }
+    #zone-sortir .sortir-fini button { min-height: 44px; margin-top: 8px; padding: 0 16px; border: 1px solid var(--vert); border-radius: 8px; background: white; color: #234a28; font: bold 14px Tahoma, sans-serif; cursor: pointer; }
     #sortir-types { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-bottom: 8px; } :is(#sortir-types, #sortir-familles) button { min-height: 44px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: bold 14px Tahoma, sans-serif; cursor: pointer; } #sortir-types [aria-pressed=true] { background: var(--noir); border-color: var(--noir); color: white; }
     #sortir-familles { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; } #sortir-familles button { flex: none; padding: 0 14px; font-weight: normal; } #sortir-familles [aria-pressed=true] { border-color: var(--rouge); background: #fdeeee; color: #a3161c; font-weight: bold; }
     #sortir-liste { margin-top: 8px; border: 1px solid #d0d0d0; border-radius: 8px; background: white; overflow: hidden; } #sortir-liste > :first-child, #sortir-liste > section:first-child > button { border-top: 0; }
@@ -271,6 +272,17 @@
     .sortir-fini { margin-bottom: 12px; padding: 12px 16px; border: 1px solid var(--vert); border-radius: 8px; background: #eaf3eb; color: #234a28; } .sortir-fini ul { margin: 6px 0 0 18px; }
     #zone-sortir .ch-btn-creer { min-height: 46px; } .sortir-pied { position: sticky; bottom: 0; margin-top: auto; padding: 8px 0 10px; text-align: right; pointer-events: none; } .sortir-pied.fixe { position: static; margin-top: 6px; } #sortir-valider { pointer-events: auto; min-height: 46px; padding: 0 22px; box-shadow: 0 3px 10px rgba(0,0,0,.25); border: 0; border-radius: 8px; background: var(--rouge); color: white; font: bold 15px Tahoma, sans-serif; cursor: pointer; } #sortir-valider:disabled { opacity: .4; cursor: default; }
     @media (max-width: 768px) { #accueil-raccourcis:not([hidden]) { grid-template-columns: 1fr 1fr; } }
+    /* ── CHANTIERS ───────────────────────────────────────────── */
+    .ch-page { max-width: 760px; margin: 0 auto; padding: 12px; font: 14px/1.4 Tahoma, sans-serif; } #ch-recherche { width: 100%; height: 50px; margin-bottom: 8px; padding: 0 16px; border: 1px solid #bbb; border-radius: 8px; background: white; font: 17px Tahoma, sans-serif; } #ch-recherche:focus { outline: none; border-color: var(--rouge); }
+    .ch-page h2 { font-size: 23px; line-height: 1.2; overflow-wrap: anywhere; } .ch-page h3 { margin: 22px 2px 8px; font-size: 17px; } .ch-page small { display: block; font-size: 13px; color: #5a5a5a; } .ch-page strong { font-size: 16px; }
+    .ch-carte { display: flex; justify-content: space-between; align-items: center; gap: 10px; width: 100%; min-height: 66px; margin-bottom: 8px; padding: 10px 12px 10px 14px; border: 1px solid #d0d0d0; border-radius: 8px; background: white; color: #222; font: 14px/1.4 Tahoma, sans-serif; text-align: left; } button.ch-carte { cursor: pointer; } .ch-carte > span { flex: 1; min-width: 0; } .ch-carte.faire { border-left: 4px solid #e08a1e; }
+    .ch-page em { flex: none; padding: 3px 9px; border-radius: 4px; background: var(--or-bg); color: #6d5000; font-style: normal; font-weight: bold; font-size: 13px; } .ch-page em.recue { background: #eaf3eb; color: #234a28; }
+    .ch-bouton { display: inline-grid; place-items: center; flex: none; min-height: 44px; padding: 0 14px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: bold 14px Tahoma, sans-serif; text-decoration: none; cursor: pointer; } .ch-bouton.rouge { background: var(--rouge); border-color: var(--rouge); color: white; } .ch-bouton:disabled { opacity: .4; cursor: default; } .ch-large { width: 100%; margin-top: 8px; }
+    .ch-retour { min-height: 42px; padding: 0; border: 0; background: none; color: #a3161c; font: 15px Tahoma, sans-serif; text-decoration: underline; cursor: pointer; } .ch-titre { display: flex; justify-content: space-between; align-items: start; gap: 12px; } .ch-titre > div { min-width: 0; } .ch-titre p { color: #5a5a5a; }
+    .ch-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 12px; } .ch-chiffres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; border: 1px solid #d0d0d0; border-radius: 8px; background: white; } .ch-chiffres p { padding: 10px 4px; border-left: 1px solid #e2e2e2; text-align: center; font-size: 13px; color: #5a5a5a; } .ch-chiffres p:first-child { border: 0; } .ch-chiffres b { display: block; font-size: 20px; color: #222; }
+    .ch-table { border: 1px solid #d0d0d0; border-radius: 8px; background: white; overflow: hidden; } .ch-table > :is(div, button) { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; align-items: center; width: 100%; min-height: 56px; padding: 8px 14px; border: 0; border-top: 1px solid #e2e2e2; background: none; color: #222; font: 14px/1.4 Tahoma, sans-serif; text-align: left; } .ch-table > :first-child { border-top: 0; } .ch-table > button { cursor: pointer; } .ch-table small { grid-column: 1 / -1; } .ch-table b { font-size: 16px; white-space: nowrap; }
+    .ch-table h4 { display: flex; justify-content: space-between; align-items: center; min-height: 38px; padding: 6px 14px; border-top: 1px solid #d0d0d0; background: #ececec; font-size: 14px; } .ch-choix { display: flex; gap: 6px; margin-bottom: 8px; } .ch-choix button { min-height: 42px; padding: 0 14px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 14px Tahoma, sans-serif; cursor: pointer; } .ch-choix [aria-pressed=true] { border-color: var(--rouge); background: #fdeeee; color: #a3161c; font-weight: bold; }
+    .ch-vide { padding: 16px; border: 1px dashed #aaa; border-radius: 8px; background: white; color: #5a5a5a; text-align: center; }
     #stock-tel, .fiche-actions { display: none; }
     .fiches-vide { padding: 30px 12px; text-align: center; color: #666; }
     .fiches-filtres { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; padding: 12px; background: white; border: 1px solid #d5d5d5; border-radius: 8px; }
@@ -1830,6 +1842,7 @@
       .fiche-tel .modale-footer { margin-top: 12px; gap: 8px; } .fiche-tel .modale-footer .btn-modale { min-height: 46px; border-radius: 8px; }
       .fiche-tel :is(#dprofil-btn-utiliser, #dprofil-btn-demander, #dprofil-btn-valider, #dprofil-btn-enregistrer, #dtole-btn-sortie, #dtole-btn-valider) { order: -1; flex: 1 1 100%; min-height: 54px; font-size: 17px; }
       .fiche-tel:not(.fiche-saisie) .fiche-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+      #toolbar-synthese { flex-wrap: nowrap; padding: 8px 12px; overflow-x: auto; scrollbar-width: none; } #toolbar-synthese button { flex: none; min-height: 40px; padding: 0 13px; border-radius: 8px; background: white; font-size: 13px; color: #444; } #toolbar-synthese .actif { background: var(--noir); border-color: var(--noir); color: white; }
       .pc-seul { display: none; } .tel-seul { display: block; }
       .app-version { display: none; }
       .pied-tableau { padding: 0 12px 16px; }
@@ -2196,6 +2209,7 @@
 
   <!-- ── TOOLBAR SYNTHÈSE ─────────────────────────────────────── -->
   <div class="toolbar" id="toolbar-synthese" style="display:none">
+    <button class="sous-onglet-arc" id="syn-btn-chantiers" data-syn-action="changer-syn-tab" data-syn-tab="chantiers">Chantiers</button>
     <button class="sous-onglet-arc" data-syn-action="changer-syn-tab" data-syn-tab="profils">Profilés</button>
     <button class="sous-onglet-arc" data-syn-action="changer-syn-tab" data-syn-tab="toles">Tôles</button>
     <button class="sous-onglet-arc" data-syn-action="changer-syn-tab" data-syn-tab="sorties">Sorties tôles</button>
@@ -3882,8 +3896,10 @@
   <script src="../js/profils-utils.js?v=20260422"></script>
   <script src="../js/comptes.js?v=20260505"></script>
   <script src="../js/calculs-stock.js?v=20261241"></script>
-  <script src="../js/sortir.js?v=20261244"></script>
-  <script src="../js/stock.js?v=20261243"></script>
+  <script src="../js/sortir.js?v=20261250"></script>
+  <script src="../js/calculs-chantiers.js?v=20261250"></script>
+  <script src="../js/chantiers.js?v=20261250"></script>
+  <script src="../js/stock.js?v=20261250"></script>
 
 </body>
 </html>
