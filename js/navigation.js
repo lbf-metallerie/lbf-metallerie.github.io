@@ -41,7 +41,7 @@ const Navigation = (() => {
             <p><b id="header-user"></b><span id="header-badge" class="badge badge-profil"></span></p>
             <a href="stock.html#admin" data-nav="admin" data-require="can_validate">Administration</a>
             <a href="stock.html#mes-demandes" data-nav="mes-demandes">Mes demandes</a>
-            <a href="${CONTACT}">Contacter l'administrateur</a>
+            <a href="stock.html#contact" data-nav="contact">Contacter l'administrateur</a>
             <button type="button" data-deconnexion>Se déconnecter</button>
           </div>
         </div>
@@ -87,6 +87,7 @@ const Navigation = (() => {
     if (!session) return;
     document.querySelector('.entete-profil > button span').textContent = session.nomComplet || '';
     if (!session.anonyme && !session.droits?.can_edit) document.querySelectorAll('[data-nav=sortir] span').forEach(s => { s.textContent = 'Demander'; });
+    if (session.anonyme) document.querySelectorAll('[data-nav=contact]').forEach(a => { a.href = CONTACT; delete a.dataset.nav; });   // sans compte : par mail
     if (session.anonyme) document.querySelectorAll('[data-nav=accueil],[data-nav=suivi],[data-nav=sortir],[data-nav=mes-demandes]').forEach(a => { a.hidden = true; });
   }
 

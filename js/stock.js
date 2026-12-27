@@ -407,6 +407,7 @@ const Stock = (() => {
     _monterChantiers();
     _monterSuivi();
     _monterAdmin();
+    _monterMessages();
     _initialiserModales();
     _initStickyTop();
 
@@ -425,6 +426,7 @@ const Stock = (() => {
             window.SB.lire('stock'),
             window.SB.lire('stock_toles'),
           ]);
+          Messages.charger().then(change => { if (change) _majMessages(); });
           const barres = [...profils, ...toles];
           const nouvellesDemandes = demandes.filter(d => d.statut === 'en_attente');
           const avantDemandes = _demandes.length;
@@ -751,6 +753,7 @@ const Stock = (() => {
 
   function _naviguer(entree) {
     if (entree === 'admin' && Auth.hasRight('can_validate')) return _activerSectionAdmin();
+    if (entree === 'contact' && !_estVisiteurAnonyme) return _activerSection('contact', () => Messages.afficher());
     _activerSectionStock();
     if (entree === 'sortir' && !_estVisiteurAnonyme) return _basculerOnglet('sortir');
     if (_estVisiteurAnonyme || entree === 'stock') return _basculerOnglet(_ongletStock);
@@ -1248,6 +1251,12 @@ const Stock = (() => {
         titre: `${libelle[d.statut]} : ${d.id_barre}`, detail: _labelChantier(d.chantier_demande) || d.chantier_demande, droite: d.id, action: 'mes-demandes' }))]);
     }
 
+    const messages = [
+      ...Messages.aTraiter().map(m => _ligneAccueil({ titre: `Message de ${m.auteur}`, detail: `${m.sujet}${m.texte ? ` : ${m.texte.slice(0, 80)}` : ''}`, action: 'messages' })),
+      ...Messages.reponsesNonLues().map(m => _ligneAccueil({ titre: 'Réponse de l\'administrateur', detail: m.sujet, action: 'contact' })),
+    ];
+    if (messages.length) sections.push(['Messages', messages]);
+
     if (Auth.hasRight('can_edit')) sections.push(['Débits réservés à confirmer', CalculsStock.debitsARappeler(_debits).map(d => _ligneAccueil({
       titre: d.nom, detail: `${_labelChantier(d.chantier) || d.chantier} : barres bloquées, coupe non validée`, droite: `${d.jours} jours`, action: 'debit', id: d.id }))]);
 
@@ -1305,6 +1314,8 @@ const Stock = (() => {
         case 'section':      return _choisirFamille(_familleAccueil, id);
         case 'retour-famille': _familleAccueil = ''; return _rendreGuide();
         case 'attente':      return _activerSectionAdmin('valider');
+        case 'messages':     return _activerSectionAdmin('messages');
+        case 'contact':      return _naviguer('contact');
         case 'mes-demandes': return _ouvrirMesDemandes();
         case 'zone':         return _ouvrirZone(_racks.find(r => r.id === id));
         case 'seuil': {
@@ -2901,7 +2912,7 @@ ${sections}
         const span = z.querySelector('.alerte-nb-demandes');
         if (span) span.textContent = nb;
       }
-      Navigation.compter(Auth.hasRight('can_validate') ? nb : _mesDemandesActives().length);
+      Navigation.compter((Auth.hasRight('can_validate') ? nb : _mesDemandesActives().length) + Messages.aTraiter().length + Messages.reponsesNonLues().length);
     }
     _majBanniereMesDemandes();
     Admin.rafraichir();
@@ -10278,20 +10289,19 @@ ${sections}
 
   /** @param {string} [page] rubrique à ouvrir, sinon le sommaire */
   function _activerSectionAdmin(page) {
-    document.getElementById('section-stock')?.style.setProperty('display', 'none');
-    document.getElementById('section-admin')?.style.setProperty('display', 'block');
+    _activerSection('admin', () => Admin.ouvrir(page));
+  }
+
+  function _activerSection(nom, afficher) {
+    ['stock', 'admin', 'contact'].forEach(s => { document.getElementById(`section-${s}`).style.display = s === nom ? 'block' : 'none'; });
     document.body.classList.remove('sur-accueil');
-    document.body.classList.add('sur-admin');
-    Navigation.activer('admin');
-    Admin.ouvrir(page);
+    document.body.classList.toggle('sur-admin', nom !== 'stock');
+    Navigation.activer(nom);
+    afficher();
   }
 
   function _activerSectionStock() {
-    document.body.classList.remove('sur-admin');
-    document.getElementById('section-stock')?.style.setProperty('display', 'block');
-    document.getElementById('section-admin')?.style.setProperty('display', 'none');
-
-    Navigation.activer(_entree(_onglet));
+    _activerSection('stock', () => Navigation.activer(_entree(_onglet)));
   }
 
   /* ── Administration (js/admin.js) ────────────────────────────────── */
@@ -10356,6 +10366,15 @@ ${sections}
     }
     await _relireFournisseurs();
     return f ? 'Fournisseur modifié' : 'Fournisseur ajouté';
+  }
+
+  function _monterMessages() {
+    if (!_estVisiteurAnonyme) Messages.monter({ change: _majMessages });
+  }
+
+  function _majMessages() {
+    _majBannieresDemandes();
+    if (_onglet === 'accueil') _rendreAccueil();
   }
 
   function _monterAdmin() {
