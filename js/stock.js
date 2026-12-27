@@ -977,51 +977,61 @@ const Stock = (() => {
       }).join('')}</div>`;
   }
 
-  /** Fiche d'une barre ou d'une tôle sur téléphone : l'essentiel d'abord, le reste à la demande. */
-  function _ficheTel(m, b, opts) {
-    const tel = _telephone.matches;
-    m.classList.toggle('fiche-tel', tel);
-    m.classList.toggle('fiche-courte', tel);
+  /** État d'un élément, écrit en haut de sa fiche. */
+  function _etatFiche(b) {
+    const demande = _demandes.find(d => d.id_barre === b.id), debit = _debits.find(d => d.etat === 'reserve' && (d.reservations || []).some(r => r.id === b.id));
+    if (b.statut === 'archivee') return { type: 'sorti', texte: b.chantier_affectation ? `Sortie, ${b.chantier_affectation}` : 'Sortie du stock' };
+    if (b.statut === 'refuse')   return { type: 'sorti', texte: 'Ajout refusé' };
+    if (b.statut === 'en_attente') return { type: 'attente', texte: 'Ajout à valider' };
+    if (demande) return { type: 'attente', texte: `Demandée par ${demande.demandeur || '—'} pour ${demande.chantier_demande || '—'}` };
+    if (debit)   return { type: 'attente', texte: `Réservée, débit « ${debit.nom} »` };
+    return b.disponibilite === 'disponible' ? { type: 'libre', texte: 'Disponible' } : { type: 'attente', texte: `Affectée à ${b.chantier_affectation || 'un chantier'}` };
+  }
+
+  const _nomFiche = b => b.categorie === 'profil' && _sectionDeBarre(b) ? CalculsDebit.nomProfil(_sectionDeBarre(b)) : _nomGroupe(b);
+
+  /** Fiche commune aux barres et aux tôles : onglets (js/fiche.js), puis boutons d'action. */
+  function _ouvrirFiche(m, b, onglet = 'article') {
+    const profil = b.categorie === 'profil', z = m.querySelector('.fv'), modif = Auth.hasRight('can_edit') && ['valide', 'en_attente'].includes(b.statut);
+    m.classList.add('fiche-vue');
     m.classList.remove('fiche-saisie');
-    const lieu = m.querySelector(b.categorie === 'profil' ? '#dprofil-lieu' : '#dtole-lieu');
-    if (b.lieu_stockage && b.statut !== 'archivee' && !_estVisiteurAnonyme) {
-      lieu.innerHTML = `<button type="button" class="fiche-lieu" title="Voir sur le plan">${_e(b.lieu_stockage)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c5-6 7-9 7-12a7 7 0 1 0-14 0c0 3 2 6 7 12zM12 6.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5"/></svg></button>`;
-      lieu.firstChild.onclick = () => { _fermerModale(m.id); _ouvrirCarte(b.lieu_stockage); };
-    }
-    if (!tel) return;
-    m.querySelector('.modale-titre').innerHTML = `<span>${_e(_nomGroupe(b))}<small>${_e([b.id, b.is_chute ? 'chute' : ''].filter(Boolean).join(' · '))}</small></span><button type="button" class="fiche-fermer" aria-label="Fermer">✕</button>`;
-    m.querySelector('.fiche-fermer').onclick = () => _fermerModale(m.id);
-    const p = b.categorie === 'profil' ? 'dprofil' : 'dtole';
-    ['longueur', 'largeur', 'quantite', 'classe', 'chantier-aff', 'lieu'].forEach(k => {
-      const v = m.querySelector(`#${p}-${k}`);
-      v?.closest('.fiche-info-item').classList.toggle('cle', v.textContent.trim() !== '—');
-    });
-    let z = m.querySelector('.fiche-actions');
-    if (!z) { z = document.createElement('div'); z.className = 'fiche-actions'; m.querySelector('.modale-footer').after(z); }
-    const modif = Auth.hasRight('can_edit') && !opts.readOnly && b.statut !== 'archivee';
-    const icone = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
-    const bouton = (action, contenu) => `<button type="button" data-fiche-action="${action}">${contenu}</button>`;
-    z.innerHTML = (modif ? `<div class="fiche-outils">${[
+    const d = {
+      b, onglet, nom: _nomFiche(b), etat: _etatFiche(b), plan: !_estVisiteurAnonyme && (() => { _fermerModale(m.id); _ouvrirCarte(b.lieu_stockage); }), chantier: n => _labelChantier(n) || n,
+      poids: profil ? _poidsEffectifProfil(b) : b.poids_total_kg, section: profil ? _sectionDeBarre(b) : null,
+      origine: CalculsFiche.origine(b, _data.barres), morceaux: CalculsFiche.morceaux(b, _data.barres), chutes: CalculsFiche.chutes(b, _data.barres),
+      mouvements: null, erreur: false,
+      fermer: () => _fermerModale(m.id),
+      ouvrir: id => { _fermerModale(m.id); _parId(id).categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id); },
+    };
+    const icone = c => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c}"/></svg>`;
+    const actions = m.querySelector('.fiche-actions');
+    actions.innerHTML = modif ? [
       ['chantier', b.chantier_affectation ? 'Chantier' : 'Affecter', 'M3 21h18M6 21V8l6-4 6 4v13M10 21v-5h4v5'],
       ['lieu', 'Déplacer', 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3'],
       ['modifier', 'Modifier', 'M4 20l1-5L16 4l4 4L9 19z'],
-    ].map(([a, nom, d]) => bouton(a, icone(d) + nom)).join('')}</div>` : '')
-      + `<div class="fiche-liens">${bouton('details', `<span>Toutes les infos et l'historique</span>${icone('M5 9l7 7 7-7')}`)}</div>`;
-    z.onclick = e => {
-      const cible = e.target.closest('[data-fiche-action]'), action = cible?.dataset.ficheAction;
+    ].map(([a, nom, c]) => `<button type="button" data-fiche-action="${a}">${icone(c)}${nom}</button>`).join('') : '';
+    actions.onclick = e => {
+      const action = e.target.closest('[data-fiche-action]')?.dataset.ficheAction;
       if (!action) return;
-      if (action === 'modifier') return m.querySelector(`#${p}-btn-modifier`).click();
-      if (action === 'details') {
-        const courte = m.classList.toggle('fiche-courte');
-        cible.querySelector('span').textContent = courte ? 'Toutes les infos et l\'historique' : 'Réduire la fiche';
-        return void m.querySelector('.modale-titre').scrollIntoView({ block: 'start' });
-      }
+      if (action === 'modifier' && profil) return _entrerEditionFicheProfil(b.id, m);
       _fermerModale(m.id);
+      if (action === 'modifier') return ouvrirModification(b.id);
       _selectionIds.clear();
       _selectionIds.add(b.id);
       _selectionDeFiche = true;
       _ouvrirActionGroupee(action);
     };
+    Fiche.afficher(z, d);
+    m.querySelector('.modale-footer').hidden = ![...m.querySelectorAll('.modale-footer button')].some(x => x.style.display !== 'none');
+    _ouvrirModale(m.id);
+    window.SB.lireHistoriqueParBarre(b.id).then(l => { d.mouvements = CalculsFiche.mouvements(l, b); }, err => { console.error('[Fiche]', err); d.erreur = true; })
+      .then(() => { if (_selection === b && d.onglet === 'historique') Fiche.afficher(z, d); });
+  }
+
+  /** Section de la bibliothèque ; un tube existe à chaud et à froid : on garde celui dont le poids est le plus proche. */
+  function _sectionDeBarre(b) {
+    const toutes = (_sections?.standard || []).flatMap(g => g.sections).filter(s => CalculsDebit.memeProfil(b, CalculsDebit.nomProfil(s)));
+    return toutes.sort((x, y) => Math.abs(x.pml - b.poids_ml) - Math.abs(y.pml - b.poids_ml))[0] || null;
   }
   let _selectionDeFiche = false;   // sélection d'un seul élément faite depuis sa fiche
 
@@ -1675,7 +1685,7 @@ const Stock = (() => {
           <td>${dateLabel}</td>
           <td>${_e(chantier)}</td>
           <td class="td-actions">
-            <button class="btn-historique" onclick="Stock.ouvrirHistoriqueBarre('${_e(b.id)}')" title="Historique">📋</button>
+            <button class="btn-historique" onclick="Stock.ouvrirHistorique('${_e(b.id)}')" title="Historique">📋</button>
             ${admin ? `<button class="btn-ligne btn-supprimer-def" onclick="Stock.ouvrirSuppressionDefinitive('${_e(b.id)}')" title="Supprimer définitivement">🗑</button>` : ''}
           </td>
         </tr>`;
@@ -1732,7 +1742,7 @@ const Stock = (() => {
           <td>${dateLabel}</td>
           <td>${_e(chantier)}</td>
           <td class="td-actions">
-            <button class="btn-historique" onclick="Stock.ouvrirHistoriqueTole('${_e(b.id)}')" title="Historique">📋</button>
+            <button class="btn-historique" onclick="Stock.ouvrirHistorique('${_e(b.id)}')" title="Historique">📋</button>
             ${admin ? `<button class="btn-ligne btn-supprimer-def" onclick="Stock.ouvrirSuppressionDefinitive('${_e(b.id)}')" title="Supprimer définitivement">🗑</button>` : ''}
           </td>
         </tr>`;
@@ -3348,8 +3358,8 @@ ${sections}
         // Ligne profilé → ouvre la fiche détail
         if (tr.closest('.table-profils') && tr.dataset.id) ouvrirDetailProfil(tr.dataset.id);
         // Archives → ouvre l'historique
-        if (tr.closest('.table-arc-profils') && tr.dataset.id) ouvrirHistoriqueBarre(tr.dataset.id);
-        if (tr.closest('.table-arc-toles') && tr.dataset.id) ouvrirHistoriqueTole(tr.dataset.id);
+        if (tr.closest('.table-arc-profils') && tr.dataset.id) _ouvrirHistorique(tr.dataset.id);
+        if (tr.closest('.table-arc-toles') && tr.dataset.id) _ouvrirHistorique(tr.dataset.id);
       });
     }
 
@@ -3793,19 +3803,6 @@ ${sections}
     if (mHist) {
       const btnFermer = mHist.querySelector('.btn-fermer-hist');
       if (btnFermer) btnFermer.addEventListener('click', () => _fermerModale('m-historique-barre'));
-      // Navigation inter-portions : clic sur un badge data-hist-id
-      const contenuHist = document.getElementById('hist-contenu');
-      if (contenuHist) {
-        contenuHist.addEventListener('click', e => {
-          const badge = e.target.closest('[data-hist-id]');
-          if (!badge) return;
-          const targetId = badge.dataset.histId;
-          if (!targetId) return;
-          const barre = _parId(targetId);
-          if (barre && barre.categorie === 'tole') ouvrirHistoriqueTole(targetId);
-          else ouvrirHistoriqueBarre(targetId);
-        });
-      }
     }
 
     // ── Modale utiliser barre ─────────────────────────────────
@@ -5853,294 +5850,43 @@ ${sections}
    * Ouvre la fiche détail d'une tôle
    * @param {string} id
    */
-  async function ouvrirDetailTole(id, opts = {}) {
-    _selection = _parId(id);
-    if (!_selection) return;
-    const m = document.getElementById('m-detail-tole');
-    if (!m) return;
-    const t = _selection;
-
-    // Reset all fiche-info-item visibility
-    m.querySelectorAll('.fiche-info-item').forEach(el => el.style.display = '');
-
-    // Titre
-    const titre = m.querySelector('.modale-titre');
-    if (titre) titre.textContent = `Fiche tôle — ${t.id}`;
-
-    // Badge dispo + chute
-    const zoneDispo = m.querySelector('#dtole-dispo');
-    if (zoneDispo) {
-      const chuteChip = t.is_chute ? ' <span class="chip-chute">chute</span>' : '';
-      zoneDispo.innerHTML = _badgeDispo(t) + chuteChip;
-    }
-
-    // Détail de la demande d'attribution en cours, s'il y en a une
-    const demZoneT = m.querySelector('#dtole-demande-info');
-    const demandeEnCoursT = _demandes.find(d => d.id_barre === t.id);
-    if (demZoneT) {
-      demZoneT.style.display = demandeEnCoursT ? '' : 'none';
-      if (demandeEnCoursT) {
-        _afficherInfo(m, '#dtole-dem-demandeur',   demandeEnCoursT.demandeur || '—');
-        _afficherInfo(m, '#dtole-dem-destination', _labelChantier(demandeEnCoursT.chantier_demande) || demandeEnCoursT.chantier_demande || '—');
-        _afficherInfo(m, '#dtole-dem-date',        _fmtDateHeure(demandeEnCoursT.date_demande));
-        _afficherInfo(m, '#dtole-dem-commentaire', demandeEnCoursT.commentaire || '—');
-      }
-    }
-
-    // Infos (textContent pour le texte, innerHTML pour le badge type)
-    const surf = _surfaceTole(t);
-    const typeEl = m.querySelector('#dtole-type');
-    if (typeEl) typeEl.innerHTML = _badgeTypeTole(t.type_tole);
-    const classeEl = m.querySelector('#dtole-classe');
-    if (classeEl) classeEl.innerHTML = t.classe_acier ? `<span class="badge-classe-acier">${_e(t.classe_acier)}</span>` : '—';
-    _afficherInfo(m, '#dtole-epaisseur',    `${t.epaisseur_mm} mm`);
-    _afficherInfo(m, '#dtole-largeur',      `${t.largeur_mm} mm`);
-    _afficherInfo(m, '#dtole-longueur',     `${t.longueur_mm} mm`);
-    _afficherInfo(m, '#dtole-quantite',     `${t.quantite} pièce${t.quantite !== 1 ? 's' : ''}`);
-    _afficherInfo(m, '#dtole-surface',      `${(surf * (t.quantite || 1)).toFixed(2)} m²  (${surf.toFixed(2)} m²/pièce)`);
-    _afficherInfo(m, '#dtole-poids-u',      t.poids_unitaire_kg != null ? `${t.poids_unitaire_kg.toFixed(1)} kg` : '—');
-    _afficherInfo(m, '#dtole-poids-t',      t.poids_total_kg    != null ? `${t.poids_total_kg.toFixed(1)} kg`    : '—');
-    _afficherInfo(m, '#dtole-chantier',     t.chantier_origine     ? (_labelChantier(t.chantier_origine)     || t.chantier_origine)     : '—');
-    _afficherInfo(m, '#dtole-chantier-aff', t.chantier_affectation ? (_labelChantier(t.chantier_affectation) || t.chantier_affectation) : '—');
-    _afficherInfo(m, '#dtole-lieu',         t.lieu_stockage  || '—');
-    _afficherInfo(m, '#dtole-ref',          t.ref_commande   || '—');
-    _afficherInfo(m, '#dtole-date',         _fmtDateHeure(t.date_ajout));
-    _afficherInfo(m, '#dtole-commentaire',  t.commentaire    || '—');
-
-    // Boutons
-    const canModif = Auth.hasRight('can_edit');
-    const btnModif = m.querySelector('#dtole-btn-modifier');
-    if (btnModif) {
-      btnModif.style.display = (!opts.readOnly && canModif) ? '' : 'none';
-      btnModif.onclick = () => { _fermerModale('m-detail-tole'); ouvrirModification(id); };
-    }
-    const btnSortie = m.querySelector('#dtole-btn-sortie');
-    if (btnSortie) {
-      const canSortie = !opts.readOnly && canModif && (t.quantite ?? 0) > 0;
-      btnSortie.style.display = canSortie ? '' : 'none';
-      btnSortie.onclick = () => { _fermerModale('m-detail-tole'); _ouvrirSortieTole(id); };
-    }
-
-    // Nouvel ajout en attente OU demande d'attribution en cours : Valider / Refuser (admin)
-    const ajoutEnAttenteT = t.statut === 'en_attente';
-    const idAValiderT = ajoutEnAttenteT ? t.id : demandeEnCoursT?.id;
-    const adminT = Auth.hasRight('can_validate');
-    const btnValiderT = m.querySelector('#dtole-btn-valider');
-    if (btnValiderT) {
-      btnValiderT.style.display = (!opts.readOnly && adminT && idAValiderT) ? '' : 'none';
-      btnValiderT.onclick = () => { _fermerModale('m-detail-tole'); validerElement(idAValiderT); };
-    }
-    const btnRefuserT = m.querySelector('#dtole-btn-refuser');
-    if (btnRefuserT) {
-      btnRefuserT.style.display = (!opts.readOnly && adminT && idAValiderT) ? '' : 'none';
-      btnRefuserT.onclick = () => { _fermerModale('m-detail-tole'); refuserElement(idAValiderT); };
-    }
-
-    // Champs conditionnels en mode lecture seule (depuis bilan)
-    if (opts.readOnly) {
-      if (t.statut === 'archivee') {
-        const lieuEl = m.querySelector('#dtole-lieu');
-        if (lieuEl) lieuEl.closest('.fiche-info-item').style.display = 'none';
-        const chAffEl = m.querySelector('#dtole-chantier-aff');
-        if (chAffEl) chAffEl.closest('.fiche-info-item').style.display = 'none';
-      }
-    }
-
-    // Ouvre la modale et charge l'historique en bas
-    _ficheTel(m, t, opts);
-    const zoneHist = m.querySelector('#dtole-historique');
-    if (zoneHist) zoneHist.innerHTML = '<div style="padding:10px 0;text-align:center;color:#aaa;font-style:italic;font-size:12px">Chargement de l\'historique…</div>';
-    _ouvrirModale('m-detail-tole');
-    if (zoneHist) {
-      try {
-        const racineId = _trouverRacineTole(id);
-        const racine   = _parId(racineId);
-        const arbre    = _construireArbreTole(racineId);
-        const lignes   = await window.SB.lireHistoriqueParBarre(id);
-        zoneHist.innerHTML = _htmlFamilleTole(racine || { id: racineId }, arbre, id)
-                           + _htmlSectionJournalTole(id, lignes);
-      } catch {
-        zoneHist.innerHTML = '<div style="padding:10px 0;text-align:center;color:var(--rouge);font-size:12px">Impossible de charger l\'historique.</div>';
-      }
-    }
+  function ouvrirDetailTole(id, { onglet } = {}) {
+    const t = _selection = _parId(id), m = document.getElementById('m-detail-tole');
+    if (!t) return;
+    _bouton('dtole-btn-sortie', Auth.hasRight('can_edit') && t.statut === 'valide' && t.quantite > 0, () => { _fermerModale(m.id); _ouvrirSortieTole(id); });
+    _boutonsValidation('dtole', t, m);
+    _ouvrirFiche(m, t, onglet);
   }
 
+  function _bouton(id, visible, action) {
+    const b = document.getElementById(id);
+    b.style.display = visible ? '' : 'none';
+    b.onclick = action;
+  }
 
-  async function ouvrirDetailProfil(id, opts = {}) {
-    _selection = _parId(id);
-    if (!_selection) return;
-    const m = document.getElementById('m-detail-profil');
-    if (!m) return;
-    const b = _selection;
+  /** Ajout en attente, ou demande en cours : Valider / Refuser (administration). */
+  function _boutonsValidation(prefixe, b, m) {
+    const id = b.statut === 'en_attente' ? b.id : _demandes.find(d => d.id_barre === b.id)?.id, visible = Auth.hasRight('can_validate') && !!id;
+    _bouton(`${prefixe}-btn-valider`, visible, () => { _fermerModale(m.id); validerElement(id); });
+    _bouton(`${prefixe}-btn-refuser`, visible, () => { _fermerModale(m.id); refuserElement(id); });
+  }
 
-    // Reset all fiche-info-item visibility
-    m.querySelectorAll('.fiche-info-item').forEach(el => el.style.display = '');
-    // Reset display from edit/utiliser modes
-    ['#dprofil-dispo', '.fiche-infos', '#dprofil-historique'].forEach(sel => {
-      const el = m.querySelector(sel); if (el) el.style.display = '';
-    });
-    const ubZone = m.querySelector('#dprofil-utiliser-zone');
-    if (ubZone) ubZone.style.display = 'none';
+  function ouvrirDetailProfil(id, { onglet } = {}) {
+    const b = _selection = _parId(id), m = document.getElementById('m-detail-profil');
+    if (!b) return;
+    m.querySelector('#dprofil-utiliser-zone').style.display = 'none';
+    // Champs du formulaire « Modifier »
+    _afficherInfo(m, '#dprofil-poids',      _poidsEffectifProfil(b) ? `${_poidsEffectifProfil(b).toFixed(1)} kg` : '—');
+    _afficherInfo(m, '#dprofil-ajoute-par', b.ajoute_par || '—');
+    _afficherInfo(m, '#dprofil-date',       _fmtDateHeure(b.date_ajout));
 
-    const titre = m.querySelector('.modale-titre');
-    if (titre) titre.textContent = `Fiche profilé — ${b.id}`;
-
-    const zoneDispo = m.querySelector('#dprofil-dispo');
-    if (zoneDispo) zoneDispo.innerHTML = _badgeDispo(b);
-
-    // Détail de la demande d'attribution en cours, s'il y en a une
-    const demZone = m.querySelector('#dprofil-demande-info');
-    const demandeEnCours = _demandes.find(d => d.id_barre === b.id);
-    if (demZone) {
-      demZone.style.display = demandeEnCours ? '' : 'none';
-      if (demandeEnCours) {
-        _afficherInfo(m, '#dprofil-dem-demandeur',   demandeEnCours.demandeur || '—');
-        _afficherInfo(m, '#dprofil-dem-destination', _labelChantier(demandeEnCours.chantier_demande) || demandeEnCours.chantier_demande || '—');
-        _afficherInfo(m, '#dprofil-dem-date',        _fmtDateHeure(demandeEnCours.date_demande));
-        _afficherInfo(m, '#dprofil-dem-commentaire', demandeEnCours.commentaire || '—');
-      }
-    }
-
-    const typeEl = m.querySelector('#dprofil-type');
-    if (typeEl) typeEl.textContent = b.section_type || '—';
-    _afficherInfo(m, '#dprofil-designation', b.designation || '—');
-    _afficherInfo(m, '#dprofil-longueur',    b.longueur_m != null ? `${parseFloat(b.longueur_m).toFixed(2)} m` : '—');
-    const poids = _poidsEffectifProfil(b);
-    _afficherInfo(m, '#dprofil-poids',       poids > 0 ? `${poids.toFixed(1)} kg` : '—');
-    const classeEl = m.querySelector('#dprofil-classe');
-    if (classeEl) classeEl.innerHTML = b.classe_acier ? `<span class="badge-classe-acier">${_e(b.classe_acier)}</span>` : '—';
-    _afficherInfo(m, '#dprofil-chantier-aff',  b.chantier_affectation ? (_labelChantier(b.chantier_affectation) || b.chantier_affectation) : '—');
-    _afficherInfo(m, '#dprofil-chantier-orig', b.chantier_origine     ? (_labelChantier(b.chantier_origine)     || b.chantier_origine)     : '—');
-    _afficherInfo(m, '#dprofil-lieu',          b.lieu_stockage  || '—');
-    _afficherInfo(m, '#dprofil-ref',           b.ref_commande   || '—');
-    _afficherInfo(m, '#dprofil-fournisseur',   b.fournisseur    || '—');
-    _afficherInfo(m, '#dprofil-ajoute-par',    b.ajoute_par     || '—');
-    _afficherInfo(m, '#dprofil-date',          _fmtDateHeure(b.date_ajout));
-    _afficherInfo(m, '#dprofil-commentaire',   b.commentaire    || '—');
-
-    // Schéma collapsible
-    const btnToggle = m.querySelector('#dprofil-toggle-schema');
-    const zoneSchema = m.querySelector('#dprofil-schema');
-    const svgZone   = m.querySelector('#dprofil-svg-zone');
-    const dimsZone  = m.querySelector('#dprofil-dims-zone');
-    if (btnToggle && zoneSchema) {
-      const sec = _getDims(b.section_type, b.designation);
-      if (sec || b.section_type) {
-        btnToggle.style.display = '';
-        // Reset to collapsed state on each open
-        zoneSchema.style.display = 'none';
-        btnToggle.textContent = '▶ Voir schéma et caractéristiques';
-        if (svgZone) { svgZone.dataset.loaded = ''; svgZone.innerHTML = ''; }
-        if (dimsZone) dimsZone.innerHTML = '';
-        btnToggle.onclick = () => {
-          const open = zoneSchema.style.display !== 'none';
-          zoneSchema.style.display = open ? 'none' : 'flex';
-          btnToggle.textContent = open ? '▶ Voir schéma et caractéristiques' : '▼ Masquer schéma et caractéristiques';
-          if (!open && svgZone && !svgZone.dataset.loaded) {
-            const PHOTOS = {
-              'IPE':'../assets/profils/IPE.png','IPE A':'../assets/profils/IPEA.png',
-              'IPE AA':'../assets/profils/IPEAA.png','IPE O':'../assets/profils/IPEO.png',
-              'IPN':'../assets/profils/IPN.png','HEA':'../assets/profils/HEA.png',
-              'HEA A':'../assets/profils/HEAA.png','HEB':'../assets/profils/HEB.png',
-              'HEM':'../assets/profils/HEM.png','UPN':'../assets/profils/UPN.png',
-              'UPE':'../assets/profils/UPE.png','L égale':'../assets/profils/Le.png',
-              'L inégale':'../assets/profils/Li.png','Plat':'../assets/profils/Plat.png',
-              'SHS':'../assets/profils/SHS chaud.png','SHS chaud':'../assets/profils/SHS chaud.png',
-              'SHS froid':'../assets/profils/SHS froid.png','RHS':'../assets/profils/RHS chaud.png',
-              'RHS chaud':'../assets/profils/RHS chaud.png','RHS froid':'../assets/profils/RHS froid.png',
-              'CHS':'../assets/profils/CHS chaud.png','CHS chaud':'../assets/profils/CHS chaud.png',
-              'CHS froid':'../assets/profils/CHS froid.png',
-            };
-            const imgKey = sec?.fabrication ? `${b.section_type} ${sec.fabrication}` : b.section_type;
-            const imgSrc = PHOTOS[imgKey] || PHOTOS[b.section_type] || null;
-            const showSvg = () => { svgZone.innerHTML = profilSvgCote(sec || { serie: b.section_type }, 190, 190); };
-            if (imgSrc) {
-              svgZone.innerHTML = `<img alt="${_e(b.section_type)}" style="max-width:100%;max-height:190px;object-fit:contain;display:block;margin:0 auto;cursor:zoom-in;" onclick="profilZoomImage(this)">`;
-              const img = svgZone.querySelector('img');
-              if (img) { img.onerror = showSvg; img.src = imgSrc; }
-            } else { showSvg(); }
-            if (dimsZone) dimsZone.innerHTML = sec ? profilDimsTableau(sec) : '<div style="color:#aaa;font-size:12px">Dimensions non disponibles</div>';
-            svgZone.dataset.loaded = '1';
-          }
-        };
-      } else {
-        btnToggle.style.display = 'none';
-        zoneSchema.style.display = 'none';
-      }
-    }
-
-    const canModif = Auth.hasRight('can_edit');
-    const btnModif = m.querySelector('#dprofil-btn-modifier');
-    if (btnModif) {
-      btnModif.style.display = (!opts.readOnly && canModif) ? '' : 'none';
-      btnModif.onclick = () => _entrerEditionFicheProfil(id, m);
-    }
-    const btnUtiliser = m.querySelector('#dprofil-btn-utiliser');
-    if (btnUtiliser) {
-      const canUtiliser = !opts.readOnly && canModif && b.statut === 'valide' && (b.longueur_m || 0) > 0;
-      btnUtiliser.style.display = canUtiliser ? '' : 'none';
-      btnUtiliser.onclick = () => _entrerModeUtiliserFicheProfil(id, m);
-    }
-    // Nouvel ajout en attente OU demande d'attribution en cours : Valider / Refuser (admin)
-    const demandeActif  = _demandes.find(d => d.id_barre === b.id);
-    const ajoutEnAttente = b.statut === 'en_attente';
-    const idAValider = ajoutEnAttente ? b.id : demandeActif?.id;
-    const admin = Auth.hasRight('can_validate');
-    const btnValider = m.querySelector('#dprofil-btn-valider');
-    if (btnValider) {
-      btnValider.style.display = (!opts.readOnly && admin && idAValider) ? '' : 'none';
-      btnValider.onclick = () => { _fermerModale('m-detail-profil'); validerElement(idAValider); };
-    }
-    const btnRefuser = m.querySelector('#dprofil-btn-refuser');
-    if (btnRefuser) {
-      btnRefuser.style.display = (!opts.readOnly && admin && idAValider) ? '' : 'none';
-      btnRefuser.onclick = () => { _fermerModale('m-detail-profil'); refuserElement(idAValider); };
-    }
-    const btnDemander = m.querySelector('#dprofil-btn-demander');
-    if (btnDemander) {
-      const sessionDp = Auth.getSession();
-      const canDemander = !opts.readOnly && !canModif && b.statut !== 'en_attente' && !demandeActif
-        && sessionDp && !sessionDp.anonyme;
-      btnDemander.style.display = canDemander ? '' : 'none';
-      btnDemander.disabled = b.disponibilite !== 'disponible';
-      btnDemander.onclick = () => { _fermerModale('m-detail-profil'); ouvrirDemande(id); };
-    }
-    // Boutons mode édition (toujours cachés à l'ouverture)
-    ['dprofil-btn-annuler', 'dprofil-btn-enregistrer'].forEach(bid => {
-      const el = m.querySelector('#' + bid);
-      if (el) el.style.display = 'none';
-    });
-
-    // Champs conditionnels en mode lecture seule (depuis bilan)
-    if (opts.readOnly) {
-      if (b.statut === 'archivee') {
-        const lieuEl = m.querySelector('#dprofil-lieu');
-        if (lieuEl) lieuEl.closest('.fiche-info-item').style.display = 'none';
-        const chAffEl = m.querySelector('#dprofil-chantier-aff');
-        if (chAffEl) chAffEl.closest('.fiche-info-item').style.display = 'none';
-      }
-    }
-
-    _ficheTel(m, b, opts);
-    const zoneHist = m.querySelector('#dprofil-historique');
-    if (zoneHist) zoneHist.innerHTML = '<div style="padding:10px 0;text-align:center;color:#aaa;font-style:italic;font-size:12px">Chargement de l\'historique…</div>';
-    _ouvrirModale('m-detail-profil');
-    if (zoneHist) {
-      try {
-        const racineId = _trouverRacineTole(id);
-        const racine   = _parId(racineId);
-        const arbre    = _construireArbreTole(racineId);
-        const lignes   = await window.SB.lireHistoriqueParBarre(id);
-        zoneHist.innerHTML =
-          _htmlFamilleBarre(racine || { id: racineId }, arbre, id) +
-          `<div class="tole-journal-section">
-            <div class="tole-journal-titre">Journal des opérations — ${_e(id)}</div>
-            ${_htmlTableauHistorique(lignes)}
-          </div>`;
-      } catch {
-        zoneHist.innerHTML = '<div style="padding:10px 0;text-align:center;color:var(--rouge);font-size:12px">Impossible de charger l\'historique.</div>';
-      }
-    }
+    const modif = Auth.hasRight('can_edit'), session = Auth.getSession();
+    _bouton('dprofil-btn-utiliser', modif && b.statut === 'valide' && b.longueur_m > 0, () => _entrerModeUtiliserFicheProfil(id, m));
+    _bouton('dprofil-btn-demander', !modif && session && !session.anonyme && b.statut === 'valide' && !_demandes.some(d => d.id_barre === id), () => { _fermerModale(m.id); ouvrirDemande(id); });
+    document.getElementById('dprofil-btn-demander').disabled = b.disponibilite !== 'disponible';
+    _boutonsValidation('dprofil', b, m);
+    ['dprofil-btn-annuler', 'dprofil-btn-enregistrer'].forEach(x => _bouton(x, false, null));
+    _ouvrirFiche(m, b, onglet);
   }
 
   /* ──────────────────────────────────────────────────────────────
@@ -6151,11 +5897,14 @@ ${sections}
     const b = _parId(id);
     if (!b) return;
 
-    m.classList.remove('fiche-courte');
+    m.classList.remove('fiche-vue');
     m.classList.add('fiche-saisie');
+    m.querySelector('.modale-titre').textContent = `Modifier ${b.section_type} ${b.designation}, ${b.id}`;
+    m.querySelector('.fiche-infos').style.display = '';
+    m.querySelector('.modale-footer').hidden = false;
 
     // Passer les boutons en mode édition
-    ['dprofil-btn-fermer', 'dprofil-btn-modifier', 'dprofil-btn-utiliser', 'dprofil-btn-demander']
+    ['dprofil-btn-utiliser', 'dprofil-btn-demander', 'dprofil-btn-valider', 'dprofil-btn-refuser']
       .forEach(bid => { const el = m.querySelector('#' + bid); if (el) el.style.display = 'none'; });
     const btnEnreg = m.querySelector('#dprofil-btn-enregistrer');
     const btnAnn   = m.querySelector('#dprofil-btn-annuler');
@@ -6342,16 +6091,14 @@ ${sections}
     const b = _parId(id);
     if (!b) return;
 
+    m.classList.remove('fiche-vue');
     m.classList.add('fiche-saisie');
-    // Masquer le contenu fiche, afficher la zone utiliser
-    ['.fiche-infos', '#dprofil-dispo', '#dprofil-toggle-schema', '#dprofil-schema', '#dprofil-historique']
-      .forEach(sel => { const el = m.querySelector(sel); if (el) el.style.display = 'none'; });
+    m.querySelector('.fiche-infos').style.display = 'none';
     const ubZone = m.querySelector('#dprofil-utiliser-zone');
     if (ubZone) ubZone.style.display = '';
 
     // Boutons
-    ['dprofil-btn-fermer', 'dprofil-btn-modifier', 'dprofil-btn-utiliser',
-      'dprofil-btn-demander', 'dprofil-btn-enregistrer']
+    ['dprofil-btn-utiliser', 'dprofil-btn-demander', 'dprofil-btn-refuser', 'dprofil-btn-enregistrer']
       .forEach(bid => { const el = m.querySelector('#' + bid); if (el) el.style.display = 'none'; });
     const btnAnn = m.querySelector('#dprofil-btn-annuler');
     const btnVal = m.querySelector('#dprofil-btn-valider');
@@ -6936,14 +6683,6 @@ ${sections}
       .join(' · ');
   }
 
-  /** Affiche le détail d'une opération (un champ modifié par ligne), sous le badge d'opération. */
-  function _htmlDetailsLignes(details) {
-    if (!details) return '';
-    return details.split(' · ')
-      .map(d => `<div style="font-size:11px;color:#888;margin-top:2px;white-space:nowrap">${_e(d)}</div>`)
-      .join('');
-  }
-
   /**
    * Enregistre une entrée dans lbf_barres_historique (non-bloquant).
    * En cas d'erreur Supabase, l'opération est ignorée silencieusement.
@@ -7005,367 +6744,17 @@ ${sections}
     }
   }
 
-  /**
-   * Trouve la tôle racine d'une famille à partir d'un ID quelconque.
-   * Remonte la hiérarchie des IDs jusqu'à trouver une tôle sans parent en base.
-   */
-  function _trouverRacineTole(id) {
-    const allItems = _data?.barres || [];
-    let current = id;
-    while (true) {
-      const match = current.match(/^(.+)-(\d+)$/);
-      if (!match) break;
-      const parentId = match[1];
-      if (allItems.some(b => b.id === parentId)) {
-        current = parentId;
-      } else {
-        break;
-      }
-    }
-    return current;
-  }
-
-  /**
-   * Construit récursivement l'arbre des descendants d'une tôle.
-   * @returns {Array} [{item, children:[…]}]
-   */
-  function _construireArbreTole(rootId) {
-    const allItems = _data?.barres || [];
-    const prefix   = rootId + '-';
-    const children = allItems
-      .filter(b => b.id && b.id.startsWith(prefix) && /^\d+$/.test(b.id.slice(prefix.length)))
-      .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-    return children.map(child => ({ item: child, children: _construireArbreTole(child.id) }));
-  }
-
-  /**
-   * Ouvre la modale d'historique pour une tôle.
-   * Affiche l'arbre complet de la famille depuis la racine + journal de l'élément cliqué.
-   */
-  async function ouvrirHistoriqueTole(id) {
-    const tole    = _parId(id);
-    const titreEl = document.getElementById('hist-titre');
-    if (titreEl) {
-      titreEl.textContent = tole
-        ? `Historique — ${id} · ${tole.epaisseur_mm} mm ${_LABEL_TYPE_TOLE[tole.type_tole] || tole.type_tole || ''} ${tole.largeur_mm}×${tole.longueur_mm} mm`
-        : `Historique — ${id}`;
-    }
-    const contenu = document.getElementById('hist-contenu');
-    if (contenu) contenu.innerHTML = '<div style="padding:24px;text-align:center;color:#aaa;font-style:italic">Chargement…</div>';
+  /** Historique d'une barre ou d'une tôle : dans sa fiche, ou seul si elle n'existe plus. */
+  async function _ouvrirHistorique(id) {
+    const b = _parId(id);
+    if (b) return b.categorie === 'tole' ? ouvrirDetailTole(id, { onglet: 'historique' }) : ouvrirDetailProfil(id, { onglet: 'historique' });
+    const z = document.getElementById('hist-contenu');
+    document.getElementById('hist-titre').textContent = `Historique de ${id}`;
+    z.innerHTML = '<p class="fv-vide">Chargement…</p>';
     _ouvrirModale('m-historique-barre');
-
-    try {
-      const racineId = _trouverRacineTole(id);
-      const racine   = _parId(racineId);
-      const arbre    = _construireArbreTole(racineId);
-      const lignes   = await window.SB.lireHistoriqueParBarre(id);
-
-      if (contenu) {
-        contenu.innerHTML =
-          _htmlFamilleTole(racine || { id: racineId }, arbre, id) +
-          _htmlSectionJournalTole(id, lignes);
-      }
-    } catch(e) {
-      console.error('[Stock] Erreur chargement historique tôle :', e);
-      if (contenu) contenu.innerHTML = '<div style="padding:24px;text-align:center;color:var(--rouge)">Impossible de charger l\'historique.</div>';
-    }
+    try { z.innerHTML = Fiche.htmlMouvements(CalculsFiche.mouvements(await window.SB.lireHistoriqueParBarre(id), { categorie: /^T/.test(id) ? 'tole' : 'profil' })); }
+    catch (err) { console.error('[Stock]', err); z.innerHTML = '<p class="ad-erreur" role="alert">Historique illisible : vérifiez la connexion.</p>'; }
   }
-
-  /** Bloc arbre famille tôle. */
-  function _htmlFamilleTole(racine, arbre, currentId) {
-    const enStock   = racine.quantite ?? 0;
-    const nbSorties = arbre.length;
-    const typeLabel = _LABEL_TYPE_TOLE[racine.type_tole] || racine.type_tole || '';
-    const dim       = racine.largeur_mm ? `${racine.largeur_mm}×${racine.longueur_mm} mm` : '';
-
-    let statsHtml = '';
-    if (nbSorties > 0 || enStock > 0) {
-      statsHtml = `<span class="tole-famille-stats">${nbSorties} sortie${nbSorties !== 1 ? 's' : ''} · ${enStock} en stock</span>`;
-    }
-
-    let h = `<div class="tole-famille">
-      <div class="tole-famille-header">
-        <strong>${_e(racine.id)}</strong>
-        <span>${_e(racine.epaisseur_mm)} mm ${_e(typeLabel)} ${_e(dim)}</span>
-        ${statsHtml}
-      </div>`;
-
-    if (!arbre.length) {
-      h += `<div style="padding:10px 14px;color:#aaa;font-size:12px;font-style:italic">Aucune sortie enregistrée.</div>`;
-    } else {
-      h += `<table class="hist-table" style="margin-top:0">
-        <thead><tr>
-          <th>ID</th><th>Chantier</th><th>Dimensions</th><th>Statut</th><th>Date sortie</th>
-        </tr></thead>
-        <tbody>${_htmlNoeudsTole(arbre, currentId, 0)}</tbody>
-      </table>`;
-    }
-    return h + `</div>`;
-  }
-
-  /** Rendu récursif des lignes de l'arbre tôle. */
-  function _htmlNoeudsTole(noeuds, currentId, niveau) {
-    return noeuds.map(({ item, children }) => {
-      const isCurrent = item.id === currentId;
-      const indent    = niveau > 0
-        ? `<span class="tole-arbre-indent">${'&nbsp;&nbsp;&nbsp;&nbsp;'.repeat(niveau - 1)}└─&nbsp;</span>`
-        : '';
-
-      const chantier = _e(_labelChantier(item.chantier_affectation) || item.chantier_affectation || '—');
-      const dim      = item.largeur_mm ? `${item.largeur_mm}×${item.longueur_mm}` : '—';
-
-      // Surface consommée = aire de cette tôle − somme des aires des chutes directes
-      let surfHtml = '';
-      if (children.length && item.largeur_mm && item.longueur_mm) {
-        const surfItem   = item.largeur_mm * item.longueur_mm * (item.quantite || 1);
-        const surfChutes = children.reduce((s, c) =>
-          s + (c.item.largeur_mm || 0) * (c.item.longueur_mm || 0) * (c.item.quantite || 1), 0);
-        const surfCons   = (surfItem - surfChutes) / 1_000_000; // mm² → m²
-        if (surfCons > 0.0001) {
-          surfHtml = `<div class="tole-surf-cons">▸ ${surfCons.toFixed(3)} m² consommé</div>`;
-        }
-      }
-
-      const hasChutes = children.some(c => c.item.is_chute);
-      let statutHtml;
-      if (item.statut === 'archivee' && item.is_chute) {
-        statutHtml = `<span class="tole-statut-consomme">● Consommé</span>`;
-      } else if (item.statut === 'archivee' && hasChutes) {
-        statutHtml = `<span class="tole-statut-reste">● Consommé partiellement</span>`;
-      } else if (item.statut === 'archivee' && children.length) {
-        statutHtml = `<span class="tole-statut-reste">● Reste utilisé</span>`;
-      } else if (item.statut === 'archivee') {
-        statutHtml = `<span class="tole-statut-consomme">● Consommé</span>`;
-      } else if (item.statut === 'en_attente') {
-        statutHtml = `<span class="tole-statut-attente">● En attente</span>`;
-      } else {
-        statutHtml = `<span class="tole-statut-stock">● En stock</span>`;
-      }
-
-      const dateAff = _fmtDateHeure(item.date_validation || item.date_modif);
-
-      const rowCls = isCurrent ? ' class="tole-arbre-current"' : '';
-      let h = `<tr${rowCls}>
-        <td style="font-family:monospace;font-size:11px;white-space:nowrap">${indent}${_e(item.id)}</td>
-        <td>${chantier}</td>
-        <td style="white-space:nowrap;font-size:11px">${_e(dim)} mm${surfHtml}</td>
-        <td>${statutHtml}</td>
-        <td style="white-space:nowrap;font-size:11px;color:#888">${_e(dateAff)}</td>
-      </tr>`;
-      if (children.length) h += _htmlNoeudsTole(children, currentId, niveau + 1);
-      return h;
-    }).join('');
-  }
-
-  /** Section journal des opérations sous l'arbre. */
-  function _htmlSectionJournalTole(id, lignes) {
-    return `<div class="tole-journal-section">
-      <div class="tole-journal-titre">Journal des opérations — ${_e(id)}</div>
-      ${_htmlTableauHistoriqueTole(lignes)}
-    </div>`;
-  }
-
-  /**
-   * Tableau journal des opérations d'une tôle.
-   * longueur_avant/après stocke la quantité dans ce contexte.
-   */
-  function _htmlTableauHistoriqueTole(lignes) {
-    if (!lignes?.length) {
-      return '<div style="padding:14px;color:#aaa;font-size:12px;font-style:italic">Aucune entrée dans le journal.</div>';
-    }
-    const OP = {
-      ENTREE:       { label: 'Entrée stock',  cls: 'badge-op-entree' },
-      SORTIE:       { label: 'Sortie',        cls: 'badge-op-sortie' },
-      ARCHIVAGE:    { label: 'Archivage',     cls: 'badge-op-archivage' },
-      MODIFICATION: { label: 'Modification',  cls: 'badge-op-modification' },
-      VALIDATION:   { label: 'Validation',    cls: 'badge-op-validation' },
-    };
-    let h = `<table class="hist-table">
-      <thead><tr>
-        <th>Date</th><th>Opération</th><th>Qté avant</th><th>Qté après</th>
-        <th>Chantier</th><th>Par</th><th>Commentaire</th>
-      </tr></thead><tbody>`;
-    lignes.forEach(l => {
-      const date  = _fmtDateHeure(l.date_operation);
-      const op    = OP[l.type_operation] || { label: l.type_operation, cls: '' };
-      const avant = l.longueur_avant_m != null ? `${parseFloat(l.longueur_avant_m)} pcs` : '—';
-      const apres = l.longueur_apres_m != null ? `${parseFloat(l.longueur_apres_m)} pcs` : '—';
-      h += `<tr>
-        <td style="white-space:nowrap">${_e(date)}</td>
-        <td style="white-space:nowrap"><span class="badge-operation ${op.cls}">${_e(op.label)}</span>${_htmlDetailsLignes(l.details)}</td>
-        <td>${avant}</td>
-        <td>${apres}</td>
-        <td>${_e(_labelChantier(l.chantier) || l.chantier || '—')}</td>
-        <td>${_e(l.operateur || '—')}</td>
-        <td style="font-size:11px;color:#555">${_e(l.commentaire || '—')}</td>
-      </tr>`;
-    });
-    return h + '</tbody></table>';
-  }
-
-  /**
-   * Ouvre la modale d'historique pour une barre donnée et charge les données.
-   * Accessible depuis le tableau (bouton 📋) et l'onglet Archivées.
-   * @param {string} id — ex. "BAR-0001"
-   */
-  async function ouvrirHistoriqueBarre(id) {
-    const barre = _parId(id);
-    const titreEl = document.getElementById('hist-titre');
-    if (titreEl) {
-      titreEl.textContent = barre
-        ? `Historique — ${barre.id} · ${barre.section_type} ${barre.designation}`
-        : `Historique — ${id}`;
-    }
-
-    const contenu = document.getElementById('hist-contenu');
-    if (contenu) contenu.innerHTML = '<div style="padding:24px;text-align:center;color:#aaa;font-style:italic">Chargement…</div>';
-    _ouvrirModale('m-historique-barre');
-
-    try {
-      const racineId = _trouverRacineTole(id);
-      const racine   = _parId(racineId);
-      const arbre    = _construireArbreTole(racineId);
-      const lignes   = await window.SB.lireHistoriqueParBarre(id);
-      if (contenu) {
-        contenu.innerHTML =
-          _htmlFamilleBarre(racine || { id: racineId }, arbre, id) +
-          `<div class="tole-journal-section">
-            <div class="tole-journal-titre">Journal des opérations — ${_e(id)}</div>
-            ${_htmlTableauHistorique(lignes)}
-          </div>`;
-      }
-    } catch(e) {
-      console.error('[Stock] Erreur chargement historique :', e);
-      if (contenu) contenu.innerHTML = '<div style="padding:24px;text-align:center;color:var(--rouge)">Impossible de charger l\'historique.</div>';
-    }
-  }
-
-  function _htmlFamilleBarre(racine, arbre, currentId) {
-    const desig  = racine.section_type ? `${racine.section_type} ${racine.designation || ''}`.trim() : '';
-    const lng    = racine.longueur_m != null ? `${parseFloat(racine.longueur_m).toFixed(2)} m` : '—';
-    const nbPort = arbre.length;
-    const statsHtml = `<span class="tole-famille-stats">${nbPort} portion${nbPort !== 1 ? 's' : ''} · ${lng} restants</span>`;
-
-    let h = `<div class="tole-famille">
-      <div class="tole-famille-header">
-        <strong>${_e(racine.id)}</strong>
-        <span>${_e(desig)}</span>
-        ${statsHtml}
-      </div>`;
-
-    if (!arbre.length) {
-      h += `<div style="padding:10px 14px;color:#aaa;font-size:12px;font-style:italic">Aucune portion consommée.</div>`;
-    } else {
-      h += `<table class="hist-table" style="margin-top:0">
-        <thead><tr>
-          <th>ID</th><th>Chantier</th><th>Longueur</th><th>Statut</th><th>Date</th>
-        </tr></thead>
-        <tbody>${_htmlNoeudsBarre(arbre, currentId, 0)}</tbody>
-      </table>`;
-    }
-    return h + `</div>`;
-  }
-
-  function _htmlNoeudsBarre(noeuds, currentId, niveau) {
-    return noeuds.map(({ item, children }) => {
-      const rowCls = item.id === currentId ? ' class="tole-arbre-current"' : '';
-      const indent = niveau > 0
-        ? `<span class="tole-arbre-indent">${'&nbsp;&nbsp;&nbsp;&nbsp;'.repeat(niveau - 1)}└─&nbsp;</span>`
-        : '';
-
-      const chantier = _e(_labelChantier(item.chantier_affectation) || item.chantier_affectation || '—');
-      const lng = item.longueur_m != null ? `${parseFloat(item.longueur_m).toFixed(2)} m` : '—';
-
-      // Longueur consommée = longueur de cette portion − somme des longueurs des enfants directs
-      let consHtml = '';
-      if (children.length && item.longueur_m) {
-        const lngEnfants = children.reduce((s, c) => s + (parseFloat(c.item.longueur_m) || 0), 0);
-        const lngCons = parseFloat(item.longueur_m) - lngEnfants;
-        if (lngCons > 0.001) {
-          consHtml = `<div class="tole-surf-cons">▸ ${lngCons.toFixed(2)} m consommé</div>`;
-        }
-      }
-
-      const hasPortions = children.length > 0;
-      let statutHtml;
-      if (item.statut === 'archivee' && hasPortions) {
-        statutHtml = `<span class="tole-statut-reste">● Consommé partiellement</span>`;
-      } else if (item.statut === 'archivee') {
-        statutHtml = `<span class="tole-statut-consomme">● Consommé</span>`;
-      } else if (item.statut === 'en_attente') {
-        statutHtml = `<span class="tole-statut-attente">● En attente</span>`;
-      } else {
-        statutHtml = `<span class="tole-statut-stock">● En stock</span>`;
-      }
-
-      const dateAff = _fmtDate(item.date_validation || item.date_ajout);
-
-      let h = `<tr${rowCls}>
-        <td style="font-family:monospace;font-size:12px;white-space:nowrap">${indent}${_e(item.id)}</td>
-        <td>${chantier}</td>
-        <td style="white-space:nowrap;font-size:11px">${_e(lng)}${consHtml}</td>
-        <td>${statutHtml}</td>
-        <td style="white-space:nowrap;font-size:11px;color:#888">${_e(dateAff)}</td>
-      </tr>`;
-      if (children.length) h += _htmlNoeudsBarre(children, currentId, niveau + 1);
-      return h;
-    }).join('');
-  }
-
-  /**
-   * Génère le HTML du tableau historique d'une barre.
-   * @param {Array} lignes — entrées de lbf_barres_historique
-   * @returns {string}
-   */
-  function _htmlTableauHistorique(lignes) {
-    if (!lignes || !lignes.length) {
-      return '<div style="padding:24px;text-align:center;color:#aaa;font-style:italic">Aucune entrée dans l\'historique.</div>';
-    }
-
-    // Correspondance type d'opération → classe CSS du badge
-    const BADGES = {
-      ENTREE:       'badge-op-entree',
-      AFFECTATION:  'badge-op-affectation',
-      RETOUR:       'badge-op-retour',
-      SORTIE:       'badge-op-sortie',
-      ARCHIVAGE:    'badge-op-archivage',
-      VALIDATION:   'badge-op-validation',
-      MODIFICATION: 'badge-op-modification',
-    };
-
-    let h = `<table class="hist-table">
-      <thead><tr>
-        <th>Date</th>
-        <th>Opération</th>
-        <th>Long. avant</th>
-        <th>Long. après</th>
-        <th>Lieu</th>
-        <th>Chantier</th>
-        <th>Opérateur</th>
-        <th>Commentaire</th>
-      </tr></thead><tbody>`;
-
-    lignes.forEach(l => {
-      const date  = _fmtDateHeure(l.date_operation);
-      const cls   = BADGES[l.type_operation] || '';
-      const avant = l.longueur_avant_m != null ? `${parseFloat(l.longueur_avant_m).toFixed(2)} m` : '—';
-      const apres = l.longueur_apres_m != null ? `${parseFloat(l.longueur_apres_m).toFixed(2)} m` : '—';
-
-      h += `<tr>
-        <td style="white-space:nowrap">${_e(date)}</td>
-        <td style="white-space:nowrap"><span class="badge-operation ${cls}">${_e(l.type_operation)}</span>${_htmlDetailsLignes(l.details)}</td>
-        <td>${avant}</td>
-        <td>${apres}</td>
-        <td>${_e(l.lieu || '—')}</td>
-        <td>${_e(_labelChantier(l.chantier) || l.chantier || '—')}</td>
-        <td>${_e(l.operateur || '—')}</td>
-        <td style="font-size:12px;color:#555;max-width:220px">${_e(l.commentaire || '—')}</td>
-      </tr>`;
-    });
-
-    return h + '</tbody></table>';
-  }
-
 
   /* ──────────────────────────────────────────────────────────────
      HELPERS MODALES
@@ -10401,7 +9790,7 @@ ${sections}
       },
       refuser: refuserElement,
       fiche: id => _parId(id)?.categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id),
-      historique: id => /^T/.test(id) ? ouvrirHistoriqueTole(id) : ouvrirHistoriqueBarre(id),
+      historique: _ouvrirHistorique,
       vuJournal() {
         _recentsVuLe = Date.now();
         try { localStorage.setItem('lbf_recents_vu_le', String(_recentsVuLe)); } catch {}
@@ -10431,8 +9820,7 @@ ${sections}
     marquerDemandeLue,
     marquerToutesDemandesLues,
     getSelection,
-    ouvrirHistoriqueBarre,
-    ouvrirHistoriqueTole,
+    ouvrirHistorique: _ouvrirHistorique,
     ouvrirSuppressionDefinitive: _ouvrirConfirmationSuppressionDefinitive,
     exporterCSV: _exporterCSV,
     ouvrirImport: _ouvrirImport,

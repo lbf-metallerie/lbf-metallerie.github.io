@@ -54,6 +54,9 @@ async function biblioInit() {
   (secours?.standard || []).forEach(f => { if (!familles.some(x => x.famille === f.famille)) familles.push(f); });
   Biblio.data.standard = familles;
   Biblio.fiches = CalculsProfils.fiches(familles);
+  // Lien depuis la fiche d'une barre du stock
+  const demande = _bibFiche(new URLSearchParams(window.location.search).get('profil'));
+  if (demande) { Biblio.choisie = Biblio.requete = _bibEl('recherche').value = demande.nom; _bibRendreTout(); }
   await biblioLireStock();
 }
 
@@ -122,23 +125,7 @@ function _bibPlacerFiche() {
 
 /** Coupe à l'échelle, avec ses deux cotes hors tout. */
 function _bibCoupe(f, s) {
-  const k = Math.min(230 / f.largeur, 150 / f.hauteur), plat = s.serie === 'Plat';
-  // Un plat est dessiné couché : largeur à l'horizontale
-  const [mmL, mmH] = plat ? [f.hauteur, f.largeur] : [f.largeur, f.hauteur], e = plat ? Math.min(230 / mmL, 150 / mmH) : k;
-  const l = mmL * e, h = mmH * e, x = (360 - l) / 2 + 14, y = 20;
-  const a = (s.tw ?? s.t ?? s.e ?? 0) * e, t = (s.tf ?? 0) * e, r = (s.r ?? s.r1 ?? 0) * e;
-  const rect = (x, y, l, h, r = 0) => `M${x + r} ${y}h${l - 2 * r}q${r} 0 ${r} ${r}v${h - 2 * r}q0 ${r} ${-r} ${r}h${2 * r - l}q${-r} 0 ${-r} ${-r}v${2 * r - h}q0 ${-r} ${r} ${-r}z`;
-  const rond = r => `M${x + l / 2 - r} ${y + h / 2}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
-  const g = x + l / 2 - a / 2;
-  const trace = {
-    I: () => `M${x} ${y}h${l}v${t}H${g + a + r}q${-r} 0 ${-r} ${r}V${y + h - t - r}q0 ${r} ${r} ${r}H${x + l}v${t}h${-l}v${-t}H${g - r}q${r} 0 ${r} ${-r}V${y + t + r}q0 ${-r} ${-r} ${-r}H${x}z`,
-    U: () => `M${x} ${y}h${l}v${t}H${x + a + r}q${-r} 0 ${-r} ${r}V${y + h - t - r}q0 ${r} ${r} ${r}H${x + l}v${t}h${-l}z`,
-    L: () => `M${x} ${y}h${a}V${y + h - a - r}q0 ${r} ${r} ${r}H${x + l}v${a}h${-l}z`,
-    T: () => rect(x, y, l, h, (s.re || 0) * e) + rect(x + a, y + a, l - 2 * a, h - 2 * a, (s.ri || 0) * e),
-    C: () => rond(l / 2) + (s.e ? rond(l / 2 - a) : ''),
-    P: () => rect(x, y, l, h),
-    Q: () => rect(x, y, l, h),
-  }[CalculsProfils.forme(s.serie)]();
+  const { trace, l, h, x, y, mmL, mmH } = CalculsProfils.coupe(s, 230, 150);
   return `<svg viewBox="0 0 360 ${Math.round(h + 60)}" role="img" aria-label="Coupe de ${_bibEsc(f.nom)}"><path d="${trace}" fill="#5d6874" fill-rule="evenodd"/>
     <path d="M${x} ${y + h + 12}h${l}M${x} ${y + h + 7}v10M${x + l} ${y + h + 7}v10M${x - 14} ${y}v${h}M${x - 19} ${y}h10M${x - 19} ${y + h}h10" stroke="#d2232a" fill="none"/>
     <text x="${x + l / 2}" y="${y + h + 32}" text-anchor="middle">${_bibNb(mmL, 1)}</text><text x="${x - 22}" y="${y + h / 2 + 5}" text-anchor="end">${_bibNb(mmH, 1)}</text></svg>`;

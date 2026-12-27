@@ -46,6 +46,29 @@
     return f === 'P' ? [['Largeur', s.b], ['Épaisseur', s.e]] : [['Côté', s.a]];
   }
 
+  /**
+   * Coupe dessinée à l'échelle dans maxL × maxH, centrée sur une largeur de 360.
+   * Un plat est couché : largeur à l'horizontale. a = épaisseur (âme, paroi), t = épaisseur des ailes, en unités du dessin.
+   */
+  function coupe(s, maxL, maxH) {
+    const { hauteur, largeur } = encombrement(s), [mmL, mmH] = s.serie === 'Plat' ? [hauteur, largeur] : [largeur, hauteur], e = Math.min(maxL / mmL, maxH / mmH);
+    const l = mmL * e, h = mmH * e, x = (360 - l) / 2 + 14, y = 20;
+    const a = (s.tw ?? s.t ?? s.e ?? 0) * e, t = (s.tf ?? 0) * e, r = (s.r ?? s.r1 ?? 0) * e;
+    const rect = (x, y, l, h, r = 0) => `M${x + r} ${y}h${l - 2 * r}q${r} 0 ${r} ${r}v${h - 2 * r}q0 ${r} ${-r} ${r}h${2 * r - l}q${-r} 0 ${-r} ${-r}v${2 * r - h}q0 ${-r} ${r} ${-r}z`;
+    const rond = r => `M${x + l / 2 - r} ${y + h / 2}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+    const g = x + l / 2 - a / 2, f = forme(s.serie);
+    const trace = {
+      I: () => `M${x} ${y}h${l}v${t}H${g + a + r}q${-r} 0 ${-r} ${r}V${y + h - t - r}q0 ${r} ${r} ${r}H${x + l}v${t}h${-l}v${-t}H${g - r}q${r} 0 ${r} ${-r}V${y + t + r}q0 ${-r} ${-r} ${-r}H${x}z`,
+      U: () => `M${x} ${y}h${l}v${t}H${x + a + r}q${-r} 0 ${-r} ${r}V${y + h - t - r}q0 ${r} ${r} ${r}H${x + l}v${t}h${-l}z`,
+      L: () => `M${x} ${y}h${a}V${y + h - a - r}q0 ${r} ${r} ${r}H${x + l}v${a}h${-l}z`,
+      T: () => rect(x, y, l, h, (s.re || 0) * e) + rect(x + a, y + a, l - 2 * a, h - 2 * a, (s.ri || 0) * e),
+      C: () => rond(l / 2) + (s.e ? rond(l / 2 - a) : ''),
+      P: () => rect(x, y, l, h),
+      Q: () => rect(x, y, l, h),
+    }[f]();
+    return { trace, forme: f, x, y, l, h, a, t, mmL, mmH };
+  }
+
   /** Familles de la bibliothèque → liste de fiches { nom, serie, designation, norme, variantes, hauteur, largeur }. */
   function fiches(familles) {
     const parNom = new Map();
@@ -93,7 +116,7 @@
     return res;
   }
 
-  const api = { forme, surface, encombrement, dimensions, fiches, chercherProfils, stockParProfil };
+  const api = { forme, surface, encombrement, dimensions, coupe, fiches, chercherProfils, stockParProfil };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else racine.CalculsProfils = api;
 })(typeof window !== 'undefined' ? window : globalThis);
