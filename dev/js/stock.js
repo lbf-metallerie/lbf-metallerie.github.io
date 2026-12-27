@@ -983,6 +983,11 @@ const Stock = (() => {
     m.classList.toggle('fiche-tel', tel);
     m.classList.toggle('fiche-courte', tel);
     m.classList.remove('fiche-saisie');
+    const lieu = m.querySelector(b.categorie === 'profil' ? '#dprofil-lieu' : '#dtole-lieu');
+    if (b.lieu_stockage && b.statut !== 'archivee' && !_estVisiteurAnonyme) {
+      lieu.innerHTML = `<button type="button" class="fiche-lieu" title="Voir sur le plan">${_e(b.lieu_stockage)}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c5-6 7-9 7-12a7 7 0 1 0-14 0c0 3 2 6 7 12zM12 6.5a2.5 2.5 0 1 1 0 5 2.5 2.5 0 0 1 0-5"/></svg></button>`;
+      lieu.firstChild.onclick = () => { _fermerModale(m.id); _ouvrirCarte(b.lieu_stockage); };
+    }
     if (!tel) return;
     m.querySelector('.modale-titre').innerHTML = `<span>${_e(_nomGroupe(b))}<small>${_e([b.id, b.is_chute ? 'chute' : ''].filter(Boolean).join(' · '))}</small></span><button type="button" class="fiche-fermer" aria-label="Fermer">✕</button>`;
     m.querySelector('.fiche-fermer').onclick = () => _fermerModale(m.id);
@@ -1001,11 +1006,10 @@ const Stock = (() => {
       ['lieu', 'Déplacer', 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3'],
       ['modifier', 'Modifier', 'M4 20l1-5L16 4l4 4L9 19z'],
     ].map(([a, nom, d]) => bouton(a, icone(d) + nom)).join('')}</div>` : '')
-      + `<div class="fiche-liens">${b.lieu_stockage && b.statut !== 'archivee' && !_estVisiteurAnonyme ? bouton('plan', `Voir sur le plan${icone('M9 5l7 7-7 7')}`) : ''}${bouton('details', `<span>Toutes les infos et l'historique</span>${icone('M5 9l7 7 7-7')}`)}</div>`;
+      + `<div class="fiche-liens">${bouton('details', `<span>Toutes les infos et l'historique</span>${icone('M5 9l7 7 7-7')}`)}</div>`;
     z.onclick = e => {
       const cible = e.target.closest('[data-fiche-action]'), action = cible?.dataset.ficheAction;
       if (!action) return;
-      if (action === 'plan') { _fermerModale(m.id); return _ouvrirCarte(b.lieu_stockage); }
       if (action === 'modifier') return m.querySelector(`#${p}-btn-modifier`).click();
       if (action === 'details') {
         const courte = m.classList.toggle('fiche-courte');
