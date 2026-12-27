@@ -102,6 +102,12 @@ async function _debInit() {
     _debRendreTout();
   }
   if (demande && !fiche) _debMessage('Ce débit n\'existe plus.');
+  // Depuis la page d'un chantier : nouveau débit pour lui, sauf si une saisie est en cours
+  const pour = new URLSearchParams(window.location.search).get('chantier');
+  if (pour) {
+    if (Debit.modifie && Debit.sections.some(_debRemplie)) _debMessage(`Un débit est déjà en cours de saisie. Enregistrez-le, puis « Nouveau débit » pour ${pour}.`);
+    else { _debNouveau(); _debPoserChantier(pour); _debSauver(); }
+  }
 }
 
 /* ── Enregistrement ──────────────────────────────────────────────── */
