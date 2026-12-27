@@ -62,11 +62,11 @@ const Chantiers = (() => {
       <header class="ch-titre"><div><h2>${_e(nom)}</h2><p>${_e(c || t ? [(c || t).numero_affaire, (c || t).ville, !c && 'Terminé'].filter(Boolean).join(' · ') : 'Retiré de la liste des chantiers')}</p></div><button type="button" class="ch-bouton" data-ch="imprimer">Imprimer</button></header>
       <div class="ch-actions"><button type="button" class="ch-bouton rouge" data-ch="sortir"${actif}>Sortir</button><button type="button" class="ch-bouton" data-ch="debiter"${actif}>Débiter</button><button type="button" class="ch-bouton" data-ch="affecter"${actif}>Affecter</button></div>
       <div class="ch-chiffres"><p><b>${_kg(b.kg) || '0 kg'}</b>sortis</p><p><b>${b.affectes.length}</b>en attente${b.affectes.length ? `<br>${_kg(_kgAffecte(b))}` : ''}</p><p><b>${E.commandes ? demandees : '…'}</b>en commande</p></div>
-      ${_aFaire(b) ? `<h3>À faire</h3>${_htmlFaire(b)}` : ''}
+      <div class="ch-colonnes"><div>${_aFaire(b) ? `<h3>À faire</h3>${_htmlFaire(b)}` : ''}
       <h3>Affecté, pas encore sorti</h3>${b.affectes.length ? `<div class="ch-table">${b.affectes.map(x => `<button type="button" data-ch="fiche" data-v="${_e(x.id)}"><strong>${_e(ctx.nom(x))}</strong><b>${_taille(x)}</b><small>${_e([x.lieu_stockage, x.id, x.categorie === 'tole' ? `${x.largeur_mm}×${x.longueur_mm}` : ''].filter(Boolean).join(' · '))}</small></button>`).join('')}</div>
         ${c ? '<button type="button" class="ch-bouton ch-large" data-ch="tout">Tout sortir</button>' : ''}` : '<p class="ch-vide">Rien d\'affecté à ce chantier.</p>'}
       ${b.commandes.length ? `<h3>Commandes de ses débits</h3><div class="ch-table">${b.commandes.map(({ ligne, etat, debit }) => `<div><strong>${_e(`${ligne.section_type} ${ligne.designation}`)}</strong><em class="${etat}">${etat === 'recue' ? 'Reçue' : 'Demandée'}</em><small>${_e(`${ligne.nb} × ${_nb(ligne.longueur)} mm, débit « ${debit} »`)}</small></div>`).join('')}</div>` : ''}
-      <h3>Déjà sorti</h3>${_htmlSorties(b)}`;
+      </div><div><h3>Déjà sorti</h3>${_htmlSorties(b)}</div></div>`;
   }
 
   /** Appelée à chaque affichage de l'onglet, et quand le stock change. */
