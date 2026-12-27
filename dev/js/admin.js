@@ -41,7 +41,7 @@ const Admin = (() => {
   const _taille = b => b.categorie === 'profil' ? `${_nb(b.longueur_m || 0)} m` : `${b.largeur_mm} × ${b.longueur_mm}, ${_pl(b.quantite, 'tôle')}`;
 
   const _attente = () => ({ ajouts: ctx.barres().filter(b => b.statut === 'en_attente'), demandes: ctx.demandes() });
-  const _nbAttente = () => { const a = _attente(); return a.ajouts.length + a.demandes.length; };
+  const _nbAttente = () => { const a = _attente(); return a.ajouts.length + a.demandes.length + Inventaire.aValider().length; };
   const _tousChantiers = () => [...ctx.chantiers(), ...ctx.termines()];
 
   /* ── Sommaire ─────────────────────────────────────────────────── */
@@ -80,7 +80,8 @@ const Admin = (() => {
         const prise = b && b.disponibilite === 'affecte' && b.chantier_affectation !== d.chantier_demande ? `Attention : déjà affecté à ${b.chantier_affectation || 'un autre chantier'}` : '';
         return carte(d.id, b, b ? `${ctx.nom(b)}, ${_taille(b)}` : `${d.id_barre} (introuvable dans le stock)`, [`Pour ${d.chantier_demande || '—'}, demandé par ${d.demandeur || '—'}`, d.commentaire, prise]);
       }))}` : '')
-      + (ajouts.length + demandes.length ? '' : '<p class="ch-vide">Rien en attente.</p>');
+      + (Inventaire.aValider().length ? `<h3>Inventaires (${Inventaire.aValider().length})</h3>${_bloc(Inventaire.aValider().map(i => `<button type="button" class="ad-ligne" data-ad="inventaire" data-v="${_e(i.id)}"><span><strong>${_e(i.zone)}</strong><small>${_pl(i.ecarts, 'écart')}, pointé par ${_e(i.par || '—')}</small></span>${CHEVRON}</button>`))}` : '')
+      + (_nbAttente() ? '' : '<p class="ch-vide">Rien en attente.</p>');
   }
 
   /* Journal : profilés et tôles lus par lots, consommables déjà en mémoire. */
@@ -375,6 +376,7 @@ const Admin = (() => {
         return `Mail envoyé à ${o.email}`;
       });
       case 'stock':       return ctx.fiche(v);
+      case 'inventaire':  return ctx.inventaire(v);
       case 'historique':  return ctx.historique(v);
       case 'refuser':     return ctx.refuser(v);
       case 'valider':

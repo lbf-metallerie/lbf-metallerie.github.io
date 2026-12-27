@@ -27,7 +27,7 @@
       });
     if (!sorties.length) return [];
     const fin = _quantite(b);
-    if (fin) sorties.push(b.statut === 'archivee' ? { q: fin, chantier: b.chantier_affectation || '', reste: false, ids: [b.id] } : { q: fin, chantier: '', reste: true, ids: [b.id] });
+    if (fin) sorties.push(b.statut === 'archivee' ? { q: fin, chantier: b.chantier_affectation || b.motif_archive || '', reste: false, ids: [b.id] } : { q: fin, chantier: '', reste: true, ids: [b.id] });
     return sorties;
   }
 
