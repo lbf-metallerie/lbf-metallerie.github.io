@@ -55,15 +55,15 @@ const Inventaire = (() => {
     const rack = _rack(), l = _lignes(), n = l.filter(x => x.p).length, lieux = [...new Set(l.map(x => x.lieu))];
     return `${_titre(rack.nom, 'zones')}
       ${l.length ? `<div class="inv-avance" role="progressbar" aria-valuemin="0" aria-valuemax="${l.length}" aria-valuenow="${n}"><i style="width:${n / l.length * 100}%"></i></div><p class="msg-aide">${n} pointé${n > 1 ? 's' : ''} sur ${l.length}. Vous pouvez arrêter et reprendre plus tard.</p>` : '<p class="ch-vide">L\'application ne note rien dans cette zone.</p>'}
-      ${lieux.map(lieu => {
+      <div class="inv-colonnes">${lieux.map(lieu => {
         const x = l.filter(y => y.lieu === lieu), reste = x.filter(y => !y.p).length, court = _suite(lieu, rack);
-        return `<div class="inv-lieu" data-lieu="${_e(court)}"><h3>${court ? `Emplacement ${_e(court)}` : 'Sans emplacement précis'}</h3>${reste > 1 ? `<button type="button" data-inv="tout" data-v="${_e(lieu)}">Tout est là</button>` : ''}</div>
+        return `<section><div class="inv-lieu" data-lieu="${_e(court)}"><h3>${court ? `Emplacement ${_e(court)}` : 'Sans emplacement précis'}</h3>${reste > 1 ? `<button type="button" data-inv="tout" data-v="${_e(lieu)}">Tout est là</button>` : ''}</div>
           <div class="ad-bloc">${x.map(({ b, p }) => {
             const texte = C.libelle({ b, p }), attente = b.statut === 'en_attente';
             return `<div class="inv-article${texte ? ' ecart' : ''}${p?.s === 'abs' ? ' absent' : ''}"><div><strong>${_e(ctx.nom(b))}, ${C.enClair(b, p?.s === 'cor' ? p.q : undefined)}</strong><small>${_e([b.id, b.categorie === 'tole' ? `${b.largeur_mm} × ${b.longueur_mm}` : '', b.is_chute ? 'chute' : '', attente ? 'ajout à valider' : ''].filter(Boolean).join(', '))}</small>${b.disponibilite === 'affecte' ? `<small>Affecté à ${_e(b.chantier_affectation || 'un chantier')}</small>` : ''}${texte ? `<em>${_e(texte)}</em>` : ''}</div>
               ${p?.s === 'dep' ? '<span></span>' : `<button type="button" data-inv="present" data-v="${_e(b.id)}" aria-pressed="${p?.s === 'ok'}">${p?.s === 'ok' ? '✓ ' : ''}Présent</button>`}${attente ? '<span></span>' : `<button type="button" class="inv-plus" data-inv="article" data-v="${_e(b.id)}" aria-label="Signaler un écart sur ${_e(b.id)}">⋯</button>`}</div>`;
-          }).join('')}</div>`;
-      }).join('')}
+          }).join('')}</div></section>`;
+      }).join('')}</div>
       <button type="button" class="ch-bouton ad-large" data-inv="autre">Il y a autre chose ici</button><button type="button" class="ad-danger" data-inv="abandonner">Abandonner cet inventaire</button>
       <footer class="inv-pied"><button type="button" class="ch-bouton rouge" data-inv="bilan"${n < l.length ? ' disabled' : ''}>${n < l.length ? `Encore ${l.length - n} à pointer` : 'Voir le résultat'}</button></footer>`;
   }
@@ -80,6 +80,7 @@ const Inventaire = (() => {
 
   function rendre(haut) {
     if (E.page !== 'zones' && (!E.inv || !_rack())) E.page = 'zones';
+    $('section-inventaire').firstElementChild.classList.toggle('inv-large', E.page === 'liste');
     $('section-inventaire').firstElementChild.innerHTML = { zones: _htmlZones, liste: _htmlListe, bilan: _htmlBilan }[E.page]();
     if (haut) window.scrollTo(0, 0);
   }

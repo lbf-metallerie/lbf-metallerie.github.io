@@ -104,7 +104,7 @@ const Suivi = (() => {
   function rendre(z, categorie) {
     zone = z; type = categorie;
     if (!ctx.periode()[0]) ctx.periode(..._bornes(E.periode));
-    zone.innerHTML = `<div class="ch-page su-page">${_profil() ? '' : _htmlBas()}${_htmlStock()}${_htmlSorties()}</div>`;
+    zone.innerHTML = `<div class="ch-page su-page"><div>${_profil() ? '' : _htmlBas()}${_htmlStock()}</div><div>${_htmlSorties()}</div></div>`;
     if (!zone.dataset.suivi) { zone.dataset.suivi = '1'; _attacher(); }
   }
 

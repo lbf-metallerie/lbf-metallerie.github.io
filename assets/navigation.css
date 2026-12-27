@@ -47,3 +47,5 @@
 @media (max-width:950px) { .entete-profil > button span { display:none; } .nav-haut a { padding:0 11px; } }
 @media (max-width:375px) { .entete-logo { height:24px; } .entete-titre { font-size:13px; letter-spacing:0; } }
 @media print { .entete, .nav-bas { display:none; } }
+/* Fenêtre d'ordinateur réduite, tablette */
+@media (min-width:769px) and (max-width:1000px) { .entete { gap:10px; padding:0 14px; } .entete .entete-titre, .entete-profil > button span { display:none; } .nav-haut { margin-left:0; } }
