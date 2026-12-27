@@ -285,6 +285,7 @@
     #admin-plan > p { margin: 0 2px 8px; color: #5a5a5a; } #admin-plan-canvas-wrap { position: relative; margin-top: 8px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; line-height: 0; cursor: crosshair; overflow: hidden; } #admin-plan-img { display: block; width: 100%; height: auto; } #admin-plan-svg { position: absolute; inset: 0; width: 100%; height: 100%; }
     @media (min-width: 900px) { .ad-cadre { display: grid; grid-template-columns: 300px minmax(0, 760px); gap: 28px; max-width: 1130px; padding-top: 22px; } #section-admin.ouverte #ad-sommaire, #section-admin:not(.ouverte) main { display: block; } .ad-retour { display: none; } #ad-sommaire [aria-current] { background: var(--noir); color: white; } #ad-sommaire [aria-current] small, #section-admin #ad-sommaire [aria-current] svg { color: #d6d6d6; } }
     @media (max-width: 640px) { #ad-dialogue { width: 100%; margin: auto 0 0; padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px)); border-radius: 12px 12px 0 0; } }
+    .fiche-lieu { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; background: none; color: #a3161c; font: inherit; text-align: left; text-decoration: underline; cursor: pointer; } .fiche-lieu svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; }
     /* Messages */
     #section-contact h2 { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; } #section-contact h2 + * { margin-top: 12px; } #section-contact h3 { margin: 22px 2px 8px; font-size: 15px; color: #444; } #section-contact svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } .msg-page { display: block !important; max-width: 760px !important; }
     textarea.ad-champ { height: auto; min-height: 120px; padding: 10px 12px; line-height: 1.4; resize: vertical; } .msg-joindre { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; } .msg-joindre label { position: relative; display: flex; justify-content: center; align-items: center; gap: 8px; min-height: 52px; padding: 0 6px; text-align: center; } .msg-joindre input { position: absolute; width: 1px; height: 1px; opacity: 0; } .msg-joindre label:focus-within { outline: 2px solid var(--noir); }
@@ -1657,7 +1658,7 @@
       .fiche-tel .modale-titre { display: flex; justify-content: space-between; align-items: start; gap: 12px; margin-bottom: 10px; font: bold 22px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; } .fiche-tel .modale-titre small { display: block; margin-top: 2px; font-size: 14px; font-weight: normal; color: #5a5a5a; }
       .fiche-tel .modale > .fiche-infos { grid-template-columns: 1fr 1fr; } .fiche-tel .fiche-info-label { font-size: 12px; color: #5a5a5a; text-transform: none; letter-spacing: 0; } .fiche-tel .fiche-info-val { font-size: 15px; overflow-wrap: anywhere; }
       .fiche-courte .modale > .fiche-infos > .fiche-info-item:not(.cle), .fiche-courte #dprofil-toggle-schema, .fiche-courte #dprofil-schema, .fiche-courte #dprofil-historique, .fiche-courte #dtole-historique { display: none !important; }
-      .fiche-courte .cle .fiche-info-val { font-size: 17px; }
+      .fiche-courte .cle .fiche-info-val { font-size: 17px; } .fiche-lieu { min-height: 44px; margin: -8px 0; }
       .fiche-courte.fiche-saisie .modale > .fiche-infos { display: none; }
       #stock-tel:not([hidden]) ~ .zone-tableau .pied-tableau { display: none !important; }
       .fiche-fermer { flex: none; width: 44px; height: 44px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 18px Tahoma, sans-serif; cursor: pointer; }
@@ -3245,7 +3246,7 @@
   <script src="../js/calculs-admin.js?v=20261270"></script>
   <script src="../js/messages.js?v=20261272"></script>
   <script src="../js/admin.js?v=20261272"></script>
-  <script src="../js/stock.js?v=20261272"></script>
+  <script src="../js/stock.js?v=20261273"></script>
 
 </body>
 </html>
