@@ -230,10 +230,6 @@ const Stock = (() => {
   let _synSortiesFin   = null;   // 'YYYY-MM-DD' — borne haute (incluse)
   let _synSortiesCache = null;   // Array|null — lignes historique SORTIE chargées pour la période
   let _synSortiesChargement = false;
-  let _bilanChantier   = '';
-  let _bilanSort       = { col: 'chantier', dir: 'asc' };
-  let _bilanFiltreSet  = new Set(); // empty = tous visibles
-  let _bilanNiveau     = 'desig'; // 'type' | 'desig' | 'barre'
   let _archivesTab    = 'profils';  // sous-onglet de l'onglet Archivées
   let _selectionIds   = new Set();  // IDs sélectionnés pour actions groupées
   let _recentsVuLe    = (() => {    // timestamp de dernière consultation des Récents
@@ -411,6 +407,7 @@ const Stock = (() => {
     _attacherEvenements();
     _monterSortir();
     _monterChantiers();
+    _monterSuivi();
     _initialiserModales();
     _initStickyTop();
 
@@ -728,7 +725,7 @@ const Stock = (() => {
       chantiers: () => _chantiers, nom: _nomGroupe,
       kg: b => b.categorie === 'profil' ? _poidsEffectifProfil(b) : b.poids_total_kg || 0,
       fiche: id => _parId(id)?.categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id),
-      imprimer: nom => _imprimerBilanChantiers([nom]),
+      imprimer: _imprimerBilanChantiers,
       sortir: (nom, ids) => _ouvrirSortie(nom, ids),
       affecter: nom => _ouvrirSortie(nom, [], 'affecter'),
     });
@@ -2112,929 +2109,59 @@ const Stock = (() => {
   }
 
   async function _chargerSortiesToles() {
-    if (!_synSortiesDebut || !_synSortiesFin) return;
+    const periode = `${_synSortiesDebut}|${_synSortiesFin}`;
+    let lignes = [];
     _synSortiesChargement = true;
     try {
       const { debut, finExclusive } = CalculsStock.bornesPeriode(_synSortiesDebut, _synSortiesFin);
-      const rows = await window.SB.lireSortiesToles(debut, finExclusive);
-      _synSortiesCache = rows || [];
+      lignes = await window.SB.lireSortiesToles(debut, finExclusive) || [];
     } catch(e) {
       console.error('[Stock] Erreur chargement sorties tôles :', e);
-      _synSortiesCache = [];
       _notif('Impossible de charger les sorties', 'erreur');
-    } finally {
-      _synSortiesChargement = false;
-      if (_synTab === 'sorties') _rendreSynthese();
     }
+    _synSortiesChargement = false;
+    if (periode === `${_synSortiesDebut}|${_synSortiesFin}`) _synSortiesCache = lignes;   // sinon la période a changé : on relit
+    if (_onglet === 'synthese' && _synTab === 'toles') _rendreSynthese();
+  }
+
+  /* ── Suivi → Profilés et Tôles (js/suivi.js) ─────────────────────── */
+
+  function _monterSuivi() {
+    Suivi.monter({
+      barres: () => _data.barres, nom: _nomGroupe, chantier: nom => _labelChantier(nom) || nom, typeTole: t => _LABEL_TYPE_TOLE[t] || t || 'Sans type',
+      kg: b => b.categorie === 'profil' ? _poidsEffectifProfil(b) : b.poids_total_kg || 0,
+      seuils: () => _seuils, tolesBasses: _tolesSousSeuil,
+      periode(debut, fin) {
+        if (debut && (debut !== _synSortiesDebut || fin !== _synSortiesFin)) { _synSortiesDebut = debut; _synSortiesFin = fin; _synSortiesCache = null; }
+        return [_synSortiesDebut, _synSortiesFin];
+      },
+      sortiesToles() {
+        if (!_synSortiesCache) { if (!_synSortiesChargement) _chargerSortiesToles(); return null; }
+        return CalculsStock.regrouperSorties(_synSortiesCache, _data.barres.filter(b => b.categorie === 'tole')).chantiers.flatMap(c => c.lignes);
+      },
+      voir(type, filtres) {
+        const sets = type === 'profil' ? _filtresP : _filtresT;
+        _basculerOnglet(type === 'profil' ? 'profils' : 'toles');
+        Object.entries(filtres).forEach(([cle, v]) => { sets[cle].clear(); if (v) sets[cle].add(v); });
+        _filtrer();
+      },
+      imprimerStock(type, tout) {
+        if (type === 'profil') { _synProfilsTous = tout; _imprimerSynProfils(); } else { _synTolesTous = tout; _imprimerSynToles(); }
+      },
+      imprimerSorties: _imprimerSortiesToles,
+    });
   }
 
   function _rendreSynthese() {
     const zone = document.getElementById('zone-synthese');
     if (!zone || !_data) return;
-
-    // S'assurer que le toolbar statique est visible (peut être caché au premier chargement)
-    const tsyn = document.getElementById('toolbar-synthese');
-    if (tsyn) tsyn.style.display = '';
-
-    const barres = _data.barres || [];
-
-    // Segmentation
-    const profilsDispo    = barres.filter(b => b.categorie === 'profil' && b.statut === 'valide' && b.disponibilite === 'disponible');
-    const profilsAffectes = barres.filter(b => b.categorie === 'profil' && b.statut === 'valide' && b.disponibilite === 'affecte');
-    const profilsAttente  = barres.filter(b => b.categorie === 'profil' && b.statut === 'en_attente');
-    const tolesDispo      = barres.filter(b => b.categorie === 'tole'   && b.statut === 'valide' && b.disponibilite === 'disponible');
-    const tolesAffectees  = barres.filter(b => b.categorie === 'tole'   && b.statut === 'valide' && b.disponibilite === 'affecte');
-    const tolesAttente    = barres.filter(b => b.categorie === 'tole'   && b.statut === 'en_attente');
-
-    // Métriques globales
-    const mlDispo      = profilsDispo.reduce((s, b)    => s + (b.longueur_m     || 0), 0);
-    const mlAffectes   = profilsAffectes.reduce((s, b) => s + (b.longueur_m     || 0), 0);
-    const mlAttente    = profilsAttente.reduce((s, b)  => s + (b.longueur_m     || 0), 0);
-    const poidsProfils = profilsDispo.reduce((s, b)    => s + _poidsEffectifProfil(b), 0);
-    const poidsToles   = tolesDispo.reduce((s, b)      => s + (b.poids_total_kg || 0), 0);
-    const nbAttente    = profilsAttente.length + tolesAttente.length;
-
-    // Formatage français
-    const fmt  = (n, d = 1) => n.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
-    const fmtT = (kg)       => kg >= 1000 ? `${fmt(kg / 1000)} t` : `${fmt(kg, 0)} kg`;
-
-    // ── Contenu sous-onglet Profilés ──────────────────────────────
-    const _contenuProfils = () => {
-      const sourceType = _synProfilsTous
-        ? [...profilsDispo, ...profilsAffectes]
-        : profilsDispo;
-      const parType = {};
-      sourceType.forEach(b => {
-        const t = b.section_type || '?';
-        const d = b.designation  || '?';
-        if (!parType[t]) parType[t] = { nb: 0, ml: 0, poids: 0, desigs: {} };
-        parType[t].nb++;
-        parType[t].ml    += b.longueur_m || 0;
-        parType[t].poids += _poidsEffectifProfil(b);
-        if (!parType[t].desigs[d]) parType[t].desigs[d] = { nb: 0, ml: 0, poids: 0 };
-        parType[t].desigs[d].nb++;
-        parType[t].desigs[d].ml    += b.longueur_m || 0;
-        parType[t].desigs[d].poids += _poidsEffectifProfil(b);
-      });
-      const lignesType = Object.entries(parType).sort((a, b) => b[1].ml - a[1].ml);
-      const mlMax = lignesType.length ? lignesType[0][1].ml : 1;
-
-      const mlAffectes   = profilsAffectes.reduce((s, b) => s + (b.longueur_m || 0), 0);
-      const mlAttente    = profilsAttente.reduce((s, b)  => s + (b.longueur_m || 0), 0);
-      const mlTotal      = mlDispo + mlAffectes + mlAttente;
-      const poidsAffectes = profilsAffectes.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-      const poidsAttente  = profilsAttente.reduce((s, b)  => s + _poidsEffectifProfil(b), 0);
-      const poidsTotal    = poidsProfils + poidsAffectes + poidsAttente;
-      const nbTotal       = profilsDispo.length + profilsAffectes.length + profilsAttente.length;
-
-      const cartes = `
-        <div class="syn-kpi k-vert syn-kpi-table" style="margin-bottom:16px">
-          <table class="syn-kpi-inner">
-            <thead><tr>
-              <th></th>
-              <th>Barres</th><th>Métrage</th><th>Poids</th>
-            </tr></thead>
-            <tbody>
-              <tr>
-                <td><span class="syn-dot s-vert"></span> <span class="syn-lien" data-syn-action="voir-dispo" data-syn-onglet="profils" data-syn-dispo="disponible">Disponible →</span></td>
-                <td><strong>${profilsDispo.length}</strong></td>
-                <td>${fmt(mlDispo)} m</td>
-                <td>${fmtT(poidsProfils)}</td>
-              </tr>
-              <tr>
-                <td><span class="syn-dot s-rouge"></span> <span class="syn-lien" data-syn-action="voir-dispo" data-syn-onglet="profils" data-syn-dispo="affecte">Affecté →</span></td>
-                <td><strong>${profilsAffectes.length}</strong></td>
-                <td>${fmt(mlAffectes)} m</td>
-                <td>${fmtT(poidsAffectes)}</td>
-              </tr>
-              <tr class="syn-kpi-inner-total">
-                <td>Total</td>
-                <td><strong>${nbTotal}</strong></td>
-                <td>${fmt(mlTotal)} m</td>
-                <td>${fmtT(poidsTotal)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>`;
-
-      const rowsType = lignesType.map(([type, d]) => {
-        const pct = Math.round((d.ml / mlMax) * 100);
-        const sousLignes = Object.entries(d.desigs)
-          .sort((a, b) => b[1].ml - a[1].ml)
-          .map(([desig, sd]) => `
-            <tr class="syn-sous-ligne" data-syn-parent="${_e(type)}"
-                data-syn-action="voir-desig" data-syn-type="${_e(type)}" data-syn-desig="${_e(desig)}"
-                style="display:none" title="Filtrer ${_e(type)} ${_e(desig)}">
-              <td class="syn-sous-cell">
-                <span class="syn-sous-indent">└</span>
-                ${_e(type)} <strong>${_e(desig)}</strong>
-              </td>
-              <td class="r syn-sous-val">${sd.nb}</td>
-              <td class="r syn-sous-val">${fmt(sd.ml)} m</td>
-              <td class="r syn-sous-val">${fmtT(sd.poids)}</td>
-            </tr>`).join('');
-        return `<tr class="syn-type-row">
-          <td>
-            <span class="syn-toggle-icon" data-syn-action="toggle-type" data-syn-type-group="${_e(type)}">▶</span>
-            <span class="syn-type-chip" data-syn-action="voir-type" data-syn-type="${_e(type)}" title="Voir ${_e(type)} dans le stock">${_e(type)}</span>
-          </td>
-          <td class="r">${d.nb}</td>
-          <td class="r">${fmt(d.ml)} m</td>
-          <td class="r">${fmtT(d.poids)}</td>
-        </tr>${sousLignes}`;
-      }).join('');
-
-      const nbTotal2   = sourceType.length;
-      const mlTotal2   = sourceType.reduce((s, b) => s + (b.longueur_m || 0), 0);
-      const poidsTotal2 = sourceType.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-      const totalRow = lignesType.length > 1 ? `<tr class="syn-total">
-        <td>Total</td><td class="r">${nbTotal2}</td>
-        <td class="r">${fmt(mlTotal2)} m</td><td class="r">${fmtT(poidsTotal2)}</td>
-      </tr>` : '';
-
-      const scopeLabel = _synProfilsTous ? 'Tous' : 'Disponibles';
-      return `
-        ${cartes}
-        <div class="syn-card syn-card-tbl">
-          <div class="syn-table-title-row"><div style="display:flex;align-items:center;gap:6px;padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;font-weight:bold;color:#444">
-            <span class="syn-scope-btn" data-syn-action="toggle-all-types"
-                  id="syn-btn-expand-all" title="Déployer ou réduire tous les types">▼ Déployer</span>
-            <span class="syn-scope-btn" data-syn-action="toggle-profils-scope"
-                  title="Basculer le périmètre">${scopeLabel} ▾</span>
-            <span class="syn-scope-btn" data-syn-action="print-syn-profils"
-                  title="Imprimer la synthèse profilés">📄 PDF</span>
-          </div></div>
-          <table class="syn-table" style="width:100%;table-layout:fixed">
-            <colgroup>
-              <col>
-              <col style="width:58px">
-              <col style="width:88px">
-              <col style="width:78px">
-            </colgroup>
-            <thead>
-              <tr>
-                <th style="white-space:nowrap;overflow:hidden">Type</th>
-                <th class="r" style="white-space:nowrap">Barres</th>
-                <th class="r" style="white-space:nowrap">ML</th>
-                <th class="r" style="white-space:nowrap">Poids</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsType || `<tr><td colspan="4" style="color:#aaa;text-align:center;padding:14px">Aucun profilé ${_synProfilsTous ? '' : 'disponible'}</td></tr>`}
-              ${totalRow}
-            </tbody>
-          </table>
-        </div>`;
-    };
-
-    // ── Contenu sous-onglet Tôles ─────────────────────────────────
-    const _contenuToles = () => {
-      const tolesActives  = barres.filter(b => b.categorie === 'tole' && b.statut !== 'archivee');
-      const _sommeQte     = arr => arr.reduce((s, b) => s + (b.quantite || 1), 0);
-      const surfaceDispo  = tolesDispo.reduce((s, b) => s + _surfaceTole(b) * (b.quantite || 1), 0);
-      const surfaceAfft   = tolesAffectees.reduce((s, b) => s + _surfaceTole(b) * (b.quantite || 1), 0);
-      const poidsTolesTot = tolesDispo.reduce((s, b) => s + (b.poids_total_kg || 0), 0);
-      const pAfft         = tolesAffectees.reduce((s, b) => s + (b.poids_total_kg || 0), 0);
-      const nbToleDispo   = _sommeQte(tolesDispo);
-      const nbToleAfft    = _sommeQte(tolesAffectees);
-      const nbTolTotal    = nbToleDispo + nbToleAfft + _sommeQte(tolesAttente);
-
-      const canEdit = Auth.hasRight('can_validate');
-
-      // Grouper par type_tole → épaisseur (périmètre selon scope)
-      const sourceToles = _synTolesTous ? tolesActives : tolesDispo;
-      const scopeLabelT = _synTolesTous ? 'Tous' : 'Disponibles';
-      const parType = {};
-      sourceToles.forEach(b => {
-        const ty  = b.type_tole || '?';
-        const ep  = b.epaisseur_mm || '?';
-        const qte = b.quantite || 1;
-        if (!parType[ty]) parType[ty] = { nb: 0, surface: 0, poids: 0, eps: {} };
-        parType[ty].nb += qte;
-        parType[ty].surface += _surfaceTole(b) * qte;
-        parType[ty].poids   += b.poids_total_kg || 0;
-        if (!parType[ty].eps[ep]) parType[ty].eps[ep] = { nb: 0, surface: 0, poids: 0 };
-        parType[ty].eps[ep].nb += qte;
-        parType[ty].eps[ep].surface += _surfaceTole(b) * qte;
-        parType[ty].eps[ep].poids   += b.poids_total_kg || 0;
-      });
-      const lignesType = Object.entries(parType).sort((a, b) => b[1].surface - a[1].surface);
-      const surfMax = lignesType.length ? lignesType[0][1].surface : 1;
-
-      const rowsType = lignesType.map(([type, d]) => {
-        const pct = Math.round((d.surface / surfMax) * 100);
-        const epsEntries = Object.entries(d.eps).sort((a, b) => parseFloat(a[0]) - parseFloat(b[0]));
-        const typeHasAlert = epsEntries.some(([ep, sd]) => {
-          const s = _seuils[ep] || 0;
-          return s > 0 && sd.surface < s;
-        });
-        const sousLignes = epsEntries.map(([ep, sd]) => {
-          const seuil  = _seuils[ep] || 0;
-          const alerte = seuil > 0 && sd.surface < seuil;
-          const alertIcon = seuil > 0
-            ? (alerte
-              ? `<span title="Sous le seuil (${fmt(seuil)} m²)" style="color:#c0392b;font-weight:700;margin-left:4px">⚠</span>`
-              : `<span title="Au-dessus du seuil (${fmt(seuil)} m²)" style="color:var(--vert);margin-left:4px">✓</span>`)
-            : '';
-          const seuilInput = canEdit
-            ? `<div style="margin-top:3px;white-space:nowrap">
-                <input type="number" class="syn-seuil-input" data-ep="${_e(String(ep))}"
-                       value="${seuil > 0 ? seuil : ''}" min="0" step="0.1" placeholder="seuil…"
-                       title="Seuil d'alerte pour ${ep} mm (en m²)"
-                       onclick="event.stopPropagation()"
-                       style="width:54px;padding:1px 3px;border:1px solid #ddd;border-radius:3px;font-size:10px;text-align:right"> m²
-              </div>`
-            : '';
-          return `
-            <tr class="syn-sous-ligne${alerte ? ' ligne-stock-bas' : ''}" data-syn-parent="${_e(type)}"
-                data-syn-action="voir-tole-ep" data-syn-type="${_e(type)}" data-syn-ep="${_e(String(ep))}"
-                style="display:none" title="Filtrer ${_LABEL_TYPE_TOLE[type] || type} ${_e(String(ep))} mm">
-              <td class="syn-sous-cell">
-                <span class="syn-sous-indent">└</span>
-                ${_e(String(ep))} mm
-              </td>
-              <td class="r syn-sous-val">${sd.nb}</td>
-              <td class="r syn-sous-val" style="vertical-align:top">
-                ${fmt(sd.surface)} m²${alertIcon}
-                ${seuilInput}
-              </td>
-              <td class="r syn-sous-val">${fmtT(sd.poids)}</td>
-            </tr>`;
-        }).join('');
-        return `<tr class="syn-type-row">
-          <td>
-            <span class="syn-toggle-icon" data-syn-action="toggle-type" data-syn-type-group="${_e(type)}">▶</span>
-            <span class="chip-tole ${_CLASSE_TYPE_TOLE[type] || ''}" style="cursor:pointer"
-                  data-syn-action="voir-type" data-syn-onglet="toles" data-syn-type="${_e(type)}"
-                  title="Voir ${_LABEL_TYPE_TOLE[type] || _e(type)} dans le stock">${_LABEL_TYPE_TOLE[type] || _e(type)}</span>
-          </td>
-          <td class="r">${d.nb}</td>
-          <td class="r">${fmt(d.surface)} m²${typeHasAlert ? ' <span style="color:#c0392b;font-weight:700">⚠</span>' : ''}</td>
-          <td class="r">${fmtT(d.poids)}</td>
-        </tr>${sousLignes}`;
-      }).join('');
-
-      const surfTot  = sourceToles.reduce((s, b) => s + _surfaceTole(b) * (b.quantite || 1), 0);
-      const poidsTot = sourceToles.reduce((s, b) => s + (b.poids_total_kg || 0), 0);
-      const nbTot    = sourceToles.reduce((s, b) => s + (b.quantite || 1), 0);
-      const totalRow = lignesType.length > 1 ? `<tr class="syn-total">
-        <td>Total</td>
-        <td class="r">${nbTot}</td>
-        <td class="r">${fmt(surfTot)} m²</td>
-        <td class="r">${fmtT(poidsTot)}</td>
-      </tr>` : '';
-
-      // Bannière réappro — par combinaison type+épaisseur (chaque type est indépendant)
-      const basStock = [];
-      lignesType.forEach(([type, d]) => {
-        Object.entries(d.eps).forEach(([ep, sd]) => {
-          const seuil = _seuils[ep] || 0;
-          if (seuil > 0 && sd.surface < seuil) basStock.push({ type, ep, surface: sd.surface, seuil });
-        });
-      });
-      basStock.sort((a, b) => parseFloat(a.ep) - parseFloat(b.ep) || a.type.localeCompare(b.type, 'fr'));
-      const reapproHtml = basStock.length ? `
-        <div class="syn-reappro">
-          <div class="syn-reappro-titre">⚠ À réapprovisionner — ${basStock.length} référence${basStock.length > 1 ? 's' : ''} sous le seuil</div>
-          <table class="hist-table" style="margin:0;width:100%;table-layout:fixed">
-            <colgroup>
-              <col style="width:60px">
-              <col style="width:50px">
-              <col style="width:auto">
-              <col style="width:auto">
-              <col style="width:auto">
-            </colgroup>
-            <thead><tr><th>Type</th><th>Ép.</th><th>Stock</th><th>Seuil</th><th>Manque</th></tr></thead>
-            <tbody>${basStock.map(({ type, ep, surface, seuil }) => `<tr>
-                <td>${_badgeTypeTole(type)}</td>
-                <td><strong>${_e(String(ep))} mm</strong></td>
-                <td>${fmt(surface)} m²</td>
-                <td>${fmt(seuil)} m²</td>
-                <td style="color:#c0392b;font-weight:600">−${fmt(seuil - surface)} m²</td>
-              </tr>`).join('')}</tbody>
-          </table>
-        </div>` : '';
-
-      return `${reapproHtml}
-        <div class="syn-kpi k-vert syn-kpi-table" style="margin-bottom:16px">
-          <table class="syn-kpi-inner">
-            <thead><tr>
-              <th></th>
-              <th>Tôles</th><th>Surface</th><th>Poids</th>
-            </tr></thead>
-            <tbody>
-              <tr>
-                <td><span class="syn-dot s-vert"></span> <span class="syn-lien" data-syn-action="voir-dispo" data-syn-onglet="toles" data-syn-dispo="disponible">Disponible →</span></td>
-                <td><strong>${nbToleDispo}</strong></td>
-                <td>${fmt(surfaceDispo)} m²</td>
-                <td>${fmtT(poidsTolesTot)}</td>
-              </tr>
-              <tr>
-                <td><span class="syn-dot s-rouge"></span> <span class="syn-lien" data-syn-action="voir-dispo" data-syn-onglet="toles" data-syn-dispo="affecte">Affecté →</span></td>
-                <td><strong>${nbToleAfft}</strong></td>
-                <td>${fmt(surfaceAfft)} m²</td>
-                <td>${fmtT(pAfft)}</td>
-              </tr>
-              <tr class="syn-kpi-inner-total">
-                <td>Total</td>
-                <td><strong>${nbTolTotal}</strong></td>
-                <td>${fmt(surfaceDispo + surfaceAfft)} m²</td>
-                <td>${fmtT(poidsTolesTot + pAfft)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="syn-card syn-card-tbl">
-          <div class="syn-table-title-row"><div style="display:flex;align-items:center;gap:6px;padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;font-weight:bold;color:#444">
-            <span class="syn-scope-btn" data-syn-action="toggle-all-types"
-                  title="Déployer ou réduire tous les types">▼ Déployer</span>
-            <span class="syn-scope-btn" data-syn-action="toggle-toles-scope"
-                  title="Basculer le périmètre">${scopeLabelT} ▾</span>
-            <span class="syn-scope-btn" data-syn-action="print-syn-toles"
-                  title="Imprimer la synthèse tôles">📄 PDF</span>
-          </div></div>
-          <table class="syn-table" style="width:100%;table-layout:fixed">
-            <colgroup>
-              <col>
-              <col style="width:58px">
-              <col style="width:88px">
-              <col style="width:78px">
-            </colgroup>
-            <thead>
-              <tr>
-                <th style="white-space:nowrap;overflow:hidden">Type</th>
-                <th class="r" style="white-space:nowrap">Tôles</th>
-                <th class="r" style="white-space:nowrap">Surface</th>
-                <th class="r" style="white-space:nowrap">Poids</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsType || '<tr><td colspan="4" style="color:#aaa;text-align:center;padding:14px">Aucune tôle active</td></tr>'}
-              ${totalRow}
-            </tbody>
-          </table>
-        </div>`;
-    };
-
-    // ── Contenu onglet Bilan chantiers ────────────────────────────
-    const _contenuBilan = () => {
-      // ── Sources de données ────────────────────────────────────────
-      const profils   = barres.filter(b => b.categorie === 'profil');
-      const pAff      = profils.filter(b => b.statut === 'valide' && b.disponibilite === 'affecte' && b.chantier_affectation);
-      const pArc      = profils.filter(b => b.statut === 'archivee' && b.chantier_affectation);
-
-      const toles     = barres.filter(b => b.categorie === 'tole');
-      const tAff      = toles.filter(b => b.statut === 'valide' && b.disponibilite === 'affecte' && b.chantier_affectation);
-      const tArc      = toles.filter(b => b.statut === 'archivee' && b.chantier_affectation);
-
-      const _surfTole = b => _surfaceTole(b) * (b.quantite || 1);
-      const _poidsTole = b => b.poids_total_kg || 0;
-
-      // Tous les chantiers présents (union profils + tôles)
-      const tousChantiers = [...new Set([
-        ...pAff.map(b => b.chantier_affectation),
-        ...pArc.map(b => b.chantier_affectation),
-        ...tAff.map(b => b.chantier_affectation),
-        ...tArc.map(b => b.chantier_affectation),
-      ])].sort((a, b) => {
-        const ca = _chantiers.find(c => c.nom === a);
-        const cb = _chantiers.find(c => c.nom === b);
-        return (ca?.numero_affaire || a).localeCompare(cb?.numero_affaire || b, 'fr', { numeric: true });
-      });
-
-      if (_bilanChantier) {
-        // ── Vue détail d'un chantier ──────────────────────────────
-        const chPAff = pAff.filter(b => b.chantier_affectation === _bilanChantier);
-        const chPArc = pArc.filter(b => b.chantier_affectation === _bilanChantier);
-        const chTAff = tAff.filter(b => b.chantier_affectation === _bilanChantier);
-        const chTArc = tArc.filter(b => b.chantier_affectation === _bilanChantier);
-
-        // Chutes issues de ce chantier encore disponibles en stock
-        const chutes = barres.filter(b =>
-          b.categorie === 'tole' && b.is_chute &&
-          b.statut !== 'archivee' && b.chantier_affectation === _bilanChantier
-        );
-
-        const mlAff      = chPAff.reduce((s, b) => s + (b.longueur_m || 0), 0);
-        const mlArc      = chPArc.reduce((s, b) => s + (b.longueur_m || 0), 0);
-        const surfAff    = chTAff.reduce((s, b) => s + _surfTole(b), 0);
-        const surfArc    = chTArc.reduce((s, b) => s + _surfTole(b), 0);
-        const poidsPAff  = chPAff.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-        const poidsPArc  = chPArc.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-        const poidsTAff  = chTAff.reduce((s, b) => s + _poidsTole(b), 0);
-        const poidsTArc  = chTArc.reduce((s, b) => s + _poidsTole(b), 0);
-        const poidsP     = poidsPAff + poidsPArc;
-        const poidsT     = poidsTAff + poidsTArc;
-
-        const chObj = _chantiers.find(c => c.nom === _bilanChantier);
-        const titre = chObj ? [chObj.numero_affaire, chObj.ville, chObj.nom].filter(Boolean).join(' — ') : _bilanChantier;
-
-        // ── Tableau profilés (type → désignation → barres) ───────────
-        const nilD = '<span class=bilan-nil>—</span>';
-        const parType = {};
-        const accP = (list, sfx) => list.forEach(b => {
-          const t = b.section_type || '?', d = b.designation || '?';
-          if (!parType[t]) parType[t] = {};
-          if (!parType[t][d]) parType[t][d] = { mlAff:0, poidsAff:0, mlArc:0, poidsArc:0, barsAff:[], barsArc:[] };
-          parType[t][d][`ml${sfx}`]    += b.longueur_m || 0;
-          parType[t][d][`poids${sfx}`] += _poidsEffectifProfil(b);
-          parType[t][d][`bars${sfx}`].push(b);
-        });
-        accP(chPAff, 'Aff'); accP(chPArc, 'Arc');
-
-        const profilRows = Object.entries(parType).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([type, desigs]) => {
-          const desigEntries = Object.entries(desigs).sort((a, b) => a[0].localeCompare(b[0], 'fr'));
-          const tot = desigEntries.reduce((a, [, d]) => {
-            a.mlArc += d.mlArc; a.poidsArc += d.poidsArc;
-            a.mlAff += d.mlAff; a.poidsAff += d.poidsAff; return a;
-          }, { mlArc:0, poidsArc:0, mlAff:0, poidsAff:0 });
-
-          const desigRows = desigEntries.map(([desig, d]) => {
-            const barRows = [...d.barsArc, ...d.barsAff]
-              .sort((a, b) => a.id.localeCompare(b.id, 'fr', { numeric: true }))
-              .map(b => {
-                const isAff = b.statut !== 'archivee';
-                const ml = b.longueur_m || 0;
-                const po = _poidsEffectifProfil(b);
-                return `<tr class="bilan-bar-row${isAff ? ' bilan-bar-aff' : ''}" data-syn-action="voir-barre-bilan" data-barre-id="${_e(b.id)}" data-barre-cat="profil" style="cursor:pointer" title="Voir la fiche">
-                  <td class="bilan-bar-cell"><span class="bilan-bar-id">${_e(b.id)}</span></td>
-                  <td class="r">${!isAff ? fmt(ml)+' m' : nilD}</td>
-                  <td class="r">${!isAff ? fmtT(po) : nilD}</td>
-                  <td class="r bilan-aff-cell">${isAff ? fmt(ml)+' m' : nilD}</td>
-                  <td class="r bilan-aff-cell">${isAff ? fmtT(po) : nilD}</td>
-                  <td class="r">${fmt(ml)} m</td>
-                  <td class="r bilan-poids">${fmtT(po)}</td>
-                </tr>`;
-              }).join('');
-            return `<tr class="bilan-desig-row">
-              <td class="bilan-desig-cell"><span class="bilan-indent">└</span>${_e(desig)}</td>
-              <td class="r">${d.mlArc > 0 ? fmt(d.mlArc)+' m' : nilD}</td>
-              <td class="r">${d.poidsArc > 0 ? fmtT(d.poidsArc) : nilD}</td>
-              <td class="r bilan-aff-cell">${d.mlAff > 0 ? fmt(d.mlAff)+' m' : nilD}</td>
-              <td class="r bilan-aff-cell">${d.poidsAff > 0 ? fmtT(d.poidsAff) : nilD}</td>
-              <td class="r"><strong>${fmt(d.mlAff + d.mlArc)} m</strong></td>
-              <td class="r bilan-poids">${fmtT(d.poidsAff + d.poidsArc)}</td>
-            </tr>${barRows}`;
-          }).join('');
-
-          return `<tr class="bilan-type-row">
-            <td><span class="syn-type-chip">${_e(type)}</span></td>
-            <td class="r">${tot.mlArc > 0 ? fmt(tot.mlArc)+' m' : nilD}</td>
-            <td class="r">${tot.poidsArc > 0 ? fmtT(tot.poidsArc) : nilD}</td>
-            <td class="r bilan-aff-cell">${tot.mlAff > 0 ? fmt(tot.mlAff)+' m' : nilD}</td>
-            <td class="r bilan-aff-cell">${tot.poidsAff > 0 ? fmtT(tot.poidsAff) : nilD}</td>
-            <td class="r"><strong>${fmt(tot.mlAff + tot.mlArc)} m</strong></td>
-            <td class="r bilan-poids">${fmtT(tot.poidsAff + tot.poidsArc)}</td>
-          </tr>${desigRows}`;
-        }).join('');
-
-        // ── Tableau tôles (type_tole → épaisseur → tôles individuelles) ─
-        const parToleTy = {};
-        const accT = (list, sfx) => list.forEach(b => {
-          const ty = b.type_tole || '?';
-          const ep = b.epaisseur_mm ?? '?';
-          if (!parToleTy[ty]) parToleTy[ty] = {};
-          if (!parToleTy[ty][ep]) parToleTy[ty][ep] = { surfAff:0, poidsAff:0, surfArc:0, poidsArc:0, barsAff:[], barsArc:[] };
-          parToleTy[ty][ep][`surf${sfx}`]  += _surfTole(b);
-          parToleTy[ty][ep][`poids${sfx}`] += _poidsTole(b);
-          parToleTy[ty][ep][`bars${sfx}`].push(b);
-        });
-        accT(chTAff, 'Aff'); accT(chTArc, 'Arc');
-
-        const toleRows = Object.entries(parToleTy)
-          .sort((a, b) => a[0].localeCompare(b[0], 'fr'))
-          .map(([ty, epMap]) => {
-            const epEntries = Object.entries(epMap).sort((a, b) => parseFloat(a[0]) - parseFloat(b[0]));
-            const totTy = epEntries.reduce((acc, [, d]) => {
-              acc.surfArc += d.surfArc; acc.poidsArc += d.poidsArc;
-              acc.surfAff += d.surfAff; acc.poidsAff += d.poidsAff; return acc;
-            }, { surfArc:0, poidsArc:0, surfAff:0, poidsAff:0 });
-
-            const epRows = epEntries.map(([ep, d]) => {
-              const barRows = [...d.barsArc, ...d.barsAff]
-                .sort((a, b) => a.id.localeCompare(b.id, 'fr', { numeric: true }))
-                .map(b => {
-                  const isAff = b.statut !== 'archivee';
-                  const su = _surfTole(b);
-                  const po = _poidsTole(b);
-                  const dims = b.largeur_mm && b.longueur_mm ? `${b.largeur_mm}×${b.longueur_mm} mm` : '';
-                  return `<tr class="bilan-bar-row${isAff ? ' bilan-bar-aff' : ''}" data-syn-action="voir-barre-bilan" data-barre-id="${_e(b.id)}" data-barre-cat="tole" style="cursor:pointer" title="Voir la fiche">
-                    <td class="bilan-bar-cell"><span class="bilan-bar-id">${_e(b.id)}</span>${dims ? ` <span style="color:#aaa;font-size:10px">${dims}</span>` : ''}</td>
-                    <td class="r">${!isAff ? fmt(su)+' m²' : nilD}</td>
-                    <td class="r">${!isAff ? fmtT(po) : nilD}</td>
-                    <td class="r bilan-aff-cell">${isAff ? fmt(su)+' m²' : nilD}</td>
-                    <td class="r bilan-aff-cell">${isAff ? fmtT(po) : nilD}</td>
-                    <td class="r">${fmt(su)} m²</td>
-                    <td class="r bilan-poids">${fmtT(po)}</td>
-                  </tr>`;
-                }).join('');
-              return `<tr class="bilan-desig-row">
-                <td class="bilan-desig-cell"><span class="bilan-indent">└</span>${_e(String(ep))} mm</td>
-                <td class="r">${d.surfArc > 0 ? fmt(d.surfArc)+' m²' : nilD}</td>
-                <td class="r">${d.poidsArc > 0 ? fmtT(d.poidsArc) : nilD}</td>
-                <td class="r bilan-aff-cell">${d.surfAff > 0 ? fmt(d.surfAff)+' m²' : nilD}</td>
-                <td class="r bilan-aff-cell">${d.poidsAff > 0 ? fmtT(d.poidsAff) : nilD}</td>
-                <td class="r"><strong>${fmt(d.surfAff + d.surfArc)} m²</strong></td>
-                <td class="r bilan-poids">${fmtT(d.poidsAff + d.poidsArc)}</td>
-              </tr>${barRows}`;
-            }).join('');
-
-            return `<tr class="bilan-type-row">
-              <td>${_badgeTypeTole(ty)}</td>
-              <td class="r">${totTy.surfArc > 0 ? fmt(totTy.surfArc)+' m²' : nilD}</td>
-              <td class="r">${totTy.poidsArc > 0 ? fmtT(totTy.poidsArc) : nilD}</td>
-              <td class="r bilan-aff-cell">${totTy.surfAff > 0 ? fmt(totTy.surfAff)+' m²' : nilD}</td>
-              <td class="r bilan-aff-cell">${totTy.poidsAff > 0 ? fmtT(totTy.poidsAff) : nilD}</td>
-              <td class="r"><strong>${fmt(totTy.surfAff + totTy.surfArc)} m²</strong></td>
-              <td class="r bilan-poids">${fmtT(totTy.poidsAff + totTy.poidsArc)}</td>
-            </tr>${epRows}`;
-          }).join('');
-
-        const hasP = chPAff.length + chPArc.length > 0;
-        const hasT = chTAff.length + chTArc.length > 0;
-
-        return `
-          <div class="bilan-retour" style="margin-bottom:12px">
-            <span class="syn-lien" data-syn-action="retour-bilan">← Tous les chantiers</span>
-          </div>
-          <div class="syn-card syn-card-tbl" style="margin-bottom:16px">
-            <table class="syn-table">
-              <thead>
-                <tr class="syn-table-title-row"><th colspan="11">${_e(titre)}<span class="syn-scope-btn" data-syn-action="export-bilan-pdf" title="Exporter en PDF" style="margin-left:8px">📄 PDF</span></th></tr>
-                <tr class="bilan-group-hdr">
-                  <th colspan="2" class="r bilan-grp-sep">Profilés utilisés</th>
-                  <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Profilés affectés</th>
-                  <th colspan="2" class="r bilan-grp-sep">Tôles utilisées</th>
-                  <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Tôles affectées</th>
-                  <th class="r">Utilisé</th>
-                  <th class="r bilan-th-aff">Stock</th>
-                  <th class="r">Total</th>
-                </tr>
-                <tr class="bilan-group-hdr">
-                  <th class="r">ML</th><th class="r bilan-grp-sep">Poids</th>
-                  <th class="r bilan-th-aff">ML</th><th class="r bilan-th-aff bilan-grp-sep">Poids</th>
-                  <th class="r">m²</th><th class="r bilan-grp-sep">Poids</th>
-                  <th class="r bilan-th-aff">m²</th><th class="r bilan-th-aff bilan-grp-sep">Poids</th>
-                  <th class="r">Poids</th>
-                  <th class="r bilan-th-aff">Poids</th>
-                  <th class="r">Poids</th>
-                </tr>
-              </thead>
-              <tbody><tr>
-                <td class="r">${mlArc > 0 ? fmt(mlArc) + ' m' : '<span class=bilan-nil>—</span>'}</td>
-                <td class="r bilan-grp-sep bilan-poids">${fmtT(poidsPArc)}</td>
-                <td class="r bilan-aff-cell">${mlAff > 0 ? fmt(mlAff) + ' m' : '<span class=bilan-nil>—</span>'}</td>
-                <td class="r bilan-aff-cell bilan-grp-sep">${fmtT(poidsPAff)}</td>
-                <td class="r">${surfArc > 0 ? fmt(surfArc) + ' m²' : '<span class=bilan-nil>—</span>'}</td>
-                <td class="r bilan-grp-sep bilan-poids">${fmtT(poidsTArc)}</td>
-                <td class="r bilan-aff-cell">${surfAff > 0 ? fmt(surfAff) + ' m²' : '<span class=bilan-nil>—</span>'}</td>
-                <td class="r bilan-aff-cell bilan-grp-sep">${fmtT(poidsTAff)}</td>
-                <td class="r bilan-poids">${fmtT(poidsP - poidsPAff + poidsT - poidsTAff)}</td>
-                <td class="r bilan-aff-cell">${fmtT(poidsPAff + poidsTAff)}</td>
-                <td class="r"><strong>${fmtT(poidsP + poidsT)}</strong></td>
-              </tr></tbody>
-            </table>
-          </div>
-          ${hasP ? `
-          <div class="syn-section-titre" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            Profilés
-            <span class="bilan-niv-btns">
-              <span class="bilan-niv-btn${_bilanNiveau==='desig'?' active':''}" data-syn-action="bilan-niveau" data-niveau="desig">Désignations</span><span class="bilan-niv-btn${_bilanNiveau==='barre'?' active':''}" data-syn-action="bilan-niveau" data-niveau="barre">Barres</span>
-            </span>
-          </div>
-          <div class="syn-card syn-card-tbl" style="margin-bottom:12px">
-            <table class="syn-table bilan-table-detail" data-niveau="${_bilanNiveau}">
-              <thead>
-                <tr class="bilan-group-hdr">
-                  <th rowspan="2">Désignation / ID</th>
-                  <th colspan="2" class="r bilan-grp-sep">Utilisés</th>
-                  <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Affectés (stock)</th>
-                  <th colspan="2" class="r">Total</th>
-                </tr>
-                <tr class="bilan-group-hdr">
-                  <th class="r">ML</th><th class="r bilan-grp-sep">Poids</th>
-                  <th class="r bilan-th-aff">ML</th><th class="r bilan-th-aff bilan-grp-sep">Poids</th>
-                  <th class="r">ML</th><th class="r">Poids</th>
-                </tr>
-              </thead>
-              <tbody>${profilRows || '<tr><td colspan="7" class="bilan-vide">—</td></tr>'}</tbody>
-              <tfoot><tr class="syn-total">
-                <td>Total</td>
-                <td class="r">${fmt(mlArc)} m</td>
-                <td class="r">${fmtT(poidsPArc)}</td>
-                <td class="r bilan-th-aff">${fmt(mlAff)} m</td>
-                <td class="r bilan-th-aff">${fmtT(poidsPAff)}</td>
-                <td class="r"><strong>${fmt(mlAff + mlArc)} m</strong></td>
-                <td class="r bilan-poids">${fmtT(poidsP)}</td>
-              </tr></tfoot>
-            </table>
-          </div>` : ''}
-          ${hasT ? `
-          <div class="syn-section-titre" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            Tôles
-            <span class="bilan-niv-btns">
-              <span class="bilan-niv-btn${_bilanNiveau==='desig'?' active':''}" data-syn-action="bilan-niveau" data-niveau="desig">Épaisseurs</span><span class="bilan-niv-btn${_bilanNiveau==='barre'?' active':''}" data-syn-action="bilan-niveau" data-niveau="barre">Tôles</span>
-            </span>
-          </div>
-          <div class="syn-card syn-card-tbl">
-            <table class="syn-table bilan-table-detail" data-niveau="${_bilanNiveau}">
-              <thead>
-                <tr class="bilan-group-hdr">
-                  <th rowspan="2">Épaisseur / Type / ID</th>
-                  <th colspan="2" class="r bilan-grp-sep">Utilisées</th>
-                  <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Affectées (stock)</th>
-                  <th colspan="2" class="r">Total</th>
-                </tr>
-                <tr class="bilan-group-hdr">
-                  <th class="r">m²</th><th class="r bilan-grp-sep">Poids</th>
-                  <th class="r bilan-th-aff">m²</th><th class="r bilan-th-aff bilan-grp-sep">Poids</th>
-                  <th class="r">m²</th><th class="r">Poids</th>
-                </tr>
-              </thead>
-              <tbody>${toleRows || '<tr><td colspan="7" class="bilan-vide">—</td></tr>'}</tbody>
-              <tfoot><tr class="syn-total">
-                <td>Total</td>
-                <td class="r">${fmt(surfArc)} m²</td>
-                <td class="r">${fmtT(poidsTArc)}</td>
-                <td class="r bilan-th-aff">${fmt(surfAff)} m²</td>
-                <td class="r bilan-th-aff">${fmtT(poidsTAff)}</td>
-                <td class="r"><strong>${fmt(surfAff + surfArc)} m²</strong></td>
-                <td class="r bilan-poids">${fmtT(poidsT)}</td>
-              </tr></tfoot>
-            </table>
-          </div>` : ''}
-          ${chutes.length ? `
-          <div class="syn-section-titre" style="margin-top:14px;color:#27ae60">Chutes réutilisables (${chutes.length})</div>
-          <div class="syn-card syn-card-tbl">
-            <table class="syn-table">
-              <thead><tr><th>ID</th><th>Épaisseur / Type</th><th class="r">Dimensions</th><th class="r">Surface</th><th class="r">Lieu</th></tr></thead>
-              <tbody>${chutes.sort((a, b) => (a.epaisseur_mm - b.epaisseur_mm) || a.id.localeCompare(b.id)).map(c => `<tr>
-                <td style="font-family:monospace;font-size:12px">${_e(c.id)}</td>
-                <td>${_e(String(c.epaisseur_mm))} mm ${_badgeTypeTole(c.type_tole)}</td>
-                <td class="r" style="font-size:12px">${c.largeur_mm && c.longueur_mm ? `${c.largeur_mm}×${c.longueur_mm} mm` : '—'}</td>
-                <td class="r">${fmt(_surfaceTole(c))} m²</td>
-                <td style="font-size:12px">${_e(c.lieu_stockage || '—')}</td>
-              </tr>`).join('')}</tbody>
-            </table>
-          </div>` : ''}`;
-      }
-
-      // ── Vue d'ensemble tous chantiers ─────────────────────────────
-      const nil = '<span class=bilan-nil>—</span>';
-      const adminBilan = Auth.hasRight('can_validate');
-
-      // Calcul des stats par chantier (nécessaire avant le tri)
-      const chData = tousChantiers.map(ch => {
-        const chPa = pAff.filter(b => b.chantier_affectation === ch);
-        const chPr = pArc.filter(b => b.chantier_affectation === ch);
-        const chTa = tAff.filter(b => b.chantier_affectation === ch);
-        const chTr = tArc.filter(b => b.chantier_affectation === ch);
-        const mlUtil   = chPr.reduce((s, b) => s + (b.longueur_m || 0), 0);
-        const mlAff    = chPa.reduce((s, b) => s + (b.longueur_m || 0), 0);
-        const pProf    = chPr.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-        const pProfAff = chPa.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-        const surfUtil = chTr.reduce((s, b) => s + _surfTole(b), 0);
-        const surfAff  = chTa.reduce((s, b) => s + _surfTole(b), 0);
-        const pTole    = chTr.reduce((s, b) => s + _poidsTole(b), 0);
-        const pToleAff = chTa.reduce((s, b) => s + _poidsTole(b), 0);
-        const poidsUtil  = pProf + pTole;
-        const poidsStock = pProfAff + pToleAff;
-        const chObj = _chantiers.find(c => c.nom === ch);
-        const meta = chObj ? [chObj.numero_affaire, chObj.ville].filter(Boolean).join(' · ') : '';
-        return { ch, mlUtil, mlAff, pProf, pProfAff, surfUtil, surfAff, pTole, pToleAff, poidsUtil, poidsStock, meta };
-      });
-
-      // Tri
-      const { col: sCol, dir: sDir } = _bilanSort;
-      chData.sort((a, b) => {
-        let cmp = 0;
-        if      (sCol === 'chantier')        cmp = a.ch.localeCompare(b.ch, 'fr', { numeric: true });
-        else if (sCol === 'ml-util')         cmp = a.mlUtil - b.mlUtil;
-        else if (sCol === 'poids-prof-util') cmp = a.pProf - b.pProf;
-        else if (sCol === 'ml-aff')          cmp = a.mlAff - b.mlAff;
-        else if (sCol === 'poids-prof-aff')  cmp = a.pProfAff - b.pProfAff;
-        else if (sCol === 'surf-util')       cmp = a.surfUtil - b.surfUtil;
-        else if (sCol === 'poids-tole-util') cmp = a.pTole - b.pTole;
-        else if (sCol === 'surf-aff')        cmp = a.surfAff - b.surfAff;
-        else if (sCol === 'poids-tole-aff')  cmp = a.pToleAff - b.pToleAff;
-        else if (sCol === 'poids-util')      cmp = a.poidsUtil - b.poidsUtil;
-        else if (sCol === 'poids-stock')     cmp = a.poidsStock - b.poidsStock;
-        else if (sCol === 'poids-tot')       cmp = (a.poidsUtil + a.poidsStock) - (b.poidsUtil + b.poidsStock);
-        return sDir === 'asc' ? cmp : -cmp;
-      });
-
-      const si = c => ` <span class="bilan-sort-icon">${c === sCol ? (sDir === 'asc' ? '▲' : '▼') : '⇅'}</span>`;
-
-      const rows = chData.map(({ ch, mlUtil, mlAff, pProf, pProfAff, surfUtil, surfAff, pTole, pToleAff, poidsUtil, poidsStock, meta }) =>
-        `<tr class="${adminBilan ? 'bilan-ch-row' : ''}" data-bilan-ch="${_e(ch)}"
-            data-v="${mlUtil},${pProf},${mlAff},${pProfAff},${surfUtil},${pTole},${surfAff},${pToleAff}"
-            ${adminBilan ? `data-syn-action="voir-bilan-chantier" data-syn-chantier="${_e(ch)}" title="Voir le détail"` : ''}>
-          <td onclick="event.stopPropagation()" style="width:1px;text-align:center;padding:0 2px;white-space:nowrap">
-            <input type="checkbox" class="bilan-ch-check" data-ch="${_e(ch)}">
-          </td>
-          <td>${meta ? `<span class="bilan-meta">${_e(meta)}</span><br>` : ''}<strong>${_e(ch)}</strong></td>
-          <td class="r">${mlUtil  > 0 ? fmt(mlUtil)  + ' m'  : nil}</td>
-          <td class="r bilan-poids">${pProf    > 0 ? fmtT(pProf)    : nil}</td>
-          <td class="r bilan-aff-cell">${mlAff   > 0 ? fmt(mlAff)   + ' m'  : nil}</td>
-          <td class="r bilan-aff-cell">${pProfAff> 0 ? fmtT(pProfAff) : nil}</td>
-          <td class="r">${surfUtil > 0 ? fmt(surfUtil) + ' m²' : nil}</td>
-          <td class="r bilan-poids">${pTole    > 0 ? fmtT(pTole)    : nil}</td>
-          <td class="r bilan-aff-cell">${surfAff > 0 ? fmt(surfAff) + ' m²' : nil}</td>
-          <td class="r bilan-aff-cell">${pToleAff> 0 ? fmtT(pToleAff) : nil}</td>
-          <td class="r bilan-poids">${poidsUtil  > 0 ? fmtT(poidsUtil)  : nil}</td>
-          <td class="r bilan-aff-cell">${poidsStock > 0 ? fmtT(poidsStock) : nil}</td>
-          <td class="r"><strong>${fmtT(poidsUtil + poidsStock)}</strong></td>
-        </tr>`
-      ).join('');
-
-      // Totaux globaux
-      const totMlUtil   = pArc.reduce((s, b) => s + (b.longueur_m || 0), 0);
-      const totMlAff    = pAff.reduce((s, b) => s + (b.longueur_m || 0), 0);
-      const totPProf    = pArc.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-      const totPProfAff = pAff.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-      const totSurfUtil = tArc.reduce((s, b) => s + _surfTole(b), 0);
-      const totSurfAff  = tAff.reduce((s, b) => s + _surfTole(b), 0);
-      const totPTole    = tArc.reduce((s, b) => s + _poidsTole(b), 0);
-      const totPToleAff = tAff.reduce((s, b) => s + _poidsTole(b), 0);
-      const totPoidsUtil  = totPProf  + totPTole;
-      const totPoidsStock = totPProfAff + totPToleAff;
-      const totalRow = tousChantiers.length > 1 ? `<tr class="syn-total">
-        <td></td>
-        <td>Total (${tousChantiers.length} chantier${tousChantiers.length > 1 ? 's' : ''})</td>
-        <td class="r">${fmt(totMlUtil)} m</td>
-        <td class="r bilan-poids">${fmtT(totPProf)}</td>
-        <td class="r bilan-aff-cell">${fmt(totMlAff)} m</td>
-        <td class="r bilan-aff-cell">${fmtT(totPProfAff)}</td>
-        <td class="r">${fmt(totSurfUtil)} m²</td>
-        <td class="r bilan-poids">${fmtT(totPTole)}</td>
-        <td class="r bilan-aff-cell">${fmt(totSurfAff)} m²</td>
-        <td class="r bilan-aff-cell">${fmtT(totPToleAff)}</td>
-        <td class="r bilan-poids">${fmtT(totPoidsUtil)}</td>
-        <td class="r bilan-aff-cell">${fmtT(totPoidsStock)}</td>
-        <td class="r"><strong>${fmtT(totPoidsUtil + totPoidsStock)}</strong></td>
-      </tr>` : '';
-
-      return `
-        <div class="syn-card syn-card-tbl">
-          <div class="syn-table-title-row"><div style="display:flex;align-items:center;gap:6px;padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;font-weight:bold;color:#444">
-            Bilan chantiers
-            <span class="syn-scope-btn" data-syn-action="print-bilan-selection"
-                  title="Imprimer tous les chantiers ou la sélection cochée">📄 PDF</span>
-          </div></div>
-          <table class="syn-table">
-            <thead>
-              <tr class="bilan-group-hdr">
-                <th rowspan="2" style="width:1px;text-align:center;padding:0 2px;white-space:nowrap">
-                  <input type="checkbox" id="bilan-check-all" title="Tout sélectionner / désélectionner">
-                </th>
-                <th rowspan="2" class="bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="chantier">
-                  <div style="display:flex;align-items:center;gap:4px">
-                    Chantier${si('chantier')}
-                  </div>
-                  <button type="button" class="th-filtre-btn${_bilanFiltreSet.size > 0 ? ' th-filtre-actif' : ''}"
-                          data-filtre="bilan-chantier" data-syn-action="toggle-bilan-filtre"
-                          >${_bilanFiltreSet.size === 0 ? 'Tous' : `${_bilanFiltreSet.size} chantier${_bilanFiltreSet.size > 1 ? 's' : ''}`}</button>
-                </th>
-                <th colspan="2" class="r bilan-grp-sep">Profilés utilisés</th>
-                <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Profilés affectés</th>
-                <th colspan="2" class="r bilan-grp-sep">Tôles utilisées</th>
-                <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Tôles affectées</th>
-                <th colspan="3" class="r">Total poids</th>
-              </tr>
-              <tr class="bilan-group-hdr">
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="ml-util">ML${si('ml-util')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-prof-util">Poids${si('poids-prof-util')}</th>
-                <th class="r bilan-th-aff bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="ml-aff">ML${si('ml-aff')}</th>
-                <th class="r bilan-th-aff bilan-sort-th bilan-grp-sep" data-syn-action="bilan-sort" data-bilan-col="poids-prof-aff">Poids${si('poids-prof-aff')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="surf-util">m²${si('surf-util')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-tole-util">Poids${si('poids-tole-util')}</th>
-                <th class="r bilan-th-aff bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="surf-aff">m²${si('surf-aff')}</th>
-                <th class="r bilan-th-aff bilan-sort-th bilan-grp-sep" data-syn-action="bilan-sort" data-bilan-col="poids-tole-aff">Poids${si('poids-tole-aff')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-util">Utilisé${si('poids-util')}</th>
-                <th class="r bilan-th-aff bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-stock">Stock${si('poids-stock')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-tot">Total${si('poids-tot')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows || '<tr><td colspan="13" class="bilan-vide">Aucun profilé ou tôle affecté ou archivé</td></tr>'}
-              ${totalRow}
-            </tbody>
-          </table>
-        </div>`;
-    };
-
-    // ── Contenu sous-onglet Sorties tôles ──────────────────────────
-    const _contenuSorties = () => {
-      const today = new Date();
-      const premierDuMois = new Date(today.getFullYear(), today.getMonth(), 1);
-      if (!_synSortiesDebut) _synSortiesDebut = CalculsStock.dateLocale(premierDuMois);
-      if (!_synSortiesFin)   _synSortiesFin   = CalculsStock.dateLocale(today);
-
-      const toolbarHtml = `
-        <div class="syn-card" style="padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <label style="font-size:12px;color:#555">Du <input type="date" id="syn-sorties-debut" value="${_e(_synSortiesDebut)}" class="sel-filtre" style="width:140px"></label>
-          <label style="font-size:12px;color:#555">au <input type="date" id="syn-sorties-fin" value="${_e(_synSortiesFin)}" class="sel-filtre" style="width:140px"></label>
-          <button class="btn-action btn-gris" data-syn-action="rechercher-sorties">🔍 Rechercher</button>
-          <span class="syn-scope-btn" data-syn-action="print-syn-sorties" title="Imprimer les sorties de la période">📄 PDF</span>
-        </div>`;
-
-      if (_synSortiesCache === null || _synSortiesChargement) {
-        if (_synSortiesCache === null && !_synSortiesChargement) _chargerSortiesToles();
-        return toolbarHtml + `<div class="syn-card" style="padding:24px;text-align:center;color:#aaa;font-style:italic">Chargement des sorties…</div>`;
-      }
-
-      const { rowsHtml, recapHtml, resume } = _htmlSortiesToles();
-
-      return `
-        ${toolbarHtml}
-        <div class="syn-card syn-card-tbl">
-          <div style="padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;color:#888">
-            ${resume}
-          </div>
-          <table class="syn-table" style="width:100%">
-            <thead><tr>
-              <th>Date</th><th>Référence</th><th>Type</th><th class="r">Épaisseur</th><th>Dimensions</th>
-              <th class="r">Qté</th><th class="r">Poids</th><th>Opérateur</th>
-            </tr></thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>
-        ${recapHtml ? `
-        <div class="syn-card syn-card-tbl" style="margin-top:12px;max-width:360px">
-          <div style="padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;font-weight:bold;color:#444">Récapitulatif par épaisseur — tous chantiers</div>
-          <table class="syn-table" style="width:100%">
-            <thead><tr><th>Épaisseur</th><th class="r">Qté</th><th class="r">Poids</th></tr></thead>
-            <tbody>
-              ${recapHtml}
-            </tbody>
-          </table>
-        </div>` : ''}
-      `;
-    };
-
-    // ── Rendu final ───────────────────────────────────────────────
-    const adminSyn = Auth.hasRight('can_validate');
+    document.getElementById('toolbar-synthese').style.display = '';
     const gestion = Auth.hasRight('can_edit');
-    if (_synTab === 'bilan' && !adminSyn || _synTab === 'chantiers' && !gestion) _synTab = 'profils';
+    if (_synTab === 'chantiers' && !gestion) _synTab = 'profils';
     document.getElementById('syn-btn-chantiers').style.display = gestion ? '' : 'none';
-
-    // Mettre à jour les boutons statiques du toolbar-synthese
-    document.querySelectorAll('#toolbar-synthese .sous-onglet-arc').forEach(btn => {
-      btn.classList.toggle('actif', btn.dataset.synTab === _synTab);
-    });
-    const btnBilan = document.getElementById('syn-btn-bilan');
-    if (btnBilan) btnBilan.style.display = adminSyn ? '' : 'none';
-
-    if (_synTab === 'chantiers') return Chantiers.rendre(zone);
-
-    zone.innerHTML = `<div class="syn-page">${
-      _synTab === 'bilan'   ? _contenuBilan()   :
-      _synTab === 'profils' ? _contenuProfils() :
-      _synTab === 'sorties' ? _contenuSorties() : _contenuToles()
-    }</div>`;
-
-    if (_bilanFiltreSet.size > 0 && _synTab === 'bilan' && !_bilanChantier) _appliquerFiltreChBilan(zone);
+    document.querySelectorAll('#toolbar-synthese .sous-onglet-arc').forEach(btn => btn.classList.toggle('actif', btn.dataset.synTab === _synTab));
+    if (_synTab === 'chantiers') Chantiers.rendre(zone); else Suivi.rendre(zone, _synTab === 'toles' ? 'tole' : 'profil');
   }
-
-  function _appliquerFiltreChBilan(zone) {
-    const allRows = [...zone.querySelectorAll('tr[data-bilan-ch]')];
-    const fmt  = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
-    const fmtT = CalculsStock.formatPoids;
-
-    let n = 0, totals = [0, 0, 0, 0, 0, 0, 0, 0];
-    allRows.forEach(tr => {
-      const ch  = tr.dataset.bilanCh || '';
-      const vis = _bilanFiltreSet.size === 0 || _bilanFiltreSet.has(ch);
-      tr.style.display = vis ? '' : 'none';
-      if (vis && tr.dataset.v) {
-        n++;
-        tr.dataset.v.split(',').forEach((v, i) => { totals[i] += parseFloat(v) || 0; });
-      }
-    });
-
-    const totRow = zone.querySelector('tr.syn-total');
-    if (!totRow) return;
-    if (n < 2) { totRow.style.display = 'none'; return; }
-    totRow.style.display = '';
-
-    const [mlU, pPr, mlA, pPA, sU, pTl, sA, pTA] = totals;
-    const pUtil  = pPr + pTl;
-    const pStock = pPA + pTA;
-    const cells  = totRow.querySelectorAll('td');
-    cells[1].textContent  = `Total (${n} chantier${n > 1 ? 's' : ''})`;
-    cells[2].textContent  = fmt(mlU) + ' m';
-    cells[3].textContent  = fmtT(pPr);
-    cells[4].textContent  = fmt(mlA) + ' m';
-    cells[5].textContent  = fmtT(pPA);
-    cells[6].textContent  = fmt(sU) + ' m²';
-    cells[7].textContent  = fmtT(pTl);
-    cells[8].textContent  = fmt(sA) + ' m²';
-    cells[9].textContent  = fmtT(pTA);
-    cells[10].textContent = fmtT(pUtil);
-    cells[11].textContent = fmtT(pStock);
-    cells[12].innerHTML   = `<strong>${fmtT(pUtil + pStock)}</strong>`;
-  }
-
 
   /* ──────────────────────────────────────────────────────────────
      IMPRESSION PDF SYNTHÈSES
@@ -3339,6 +2466,7 @@ const Stock = (() => {
           <td style="text-align:right;padding:3px 6px;color:#888">${fP(d.poidsUtil+d.poidsAff)}</td>
         </tr>`).join('');
 
+      const consos = _consommables.map(c => ({ ...c, nb: _consoMouvements.filter(m => m.consommable_id === c.id && m.type === 'consommation' && m.chantier === ch).reduce((t, m) => t + m.quantite, 0) })).filter(c => c.nb);
       const pageBreak = idx > 0 ? 'page-break-before:always;' : '';
       return `
         <div style="${pageBreak}padding-top:${idx>0?'16px':'0'}">
@@ -3413,7 +2541,13 @@ const Stock = (() => {
             </tr></thead>
             <tbody>${toleRows||'<tr><td colspan="7" style="text-align:center;color:#aaa;padding:6px">—</td></tr>'}</tbody>
           </table>` : ''}
-          ${!hasP && !hasT ? '<p style="color:#aaa;font-style:italic;font-size:11px">Aucune matière enregistrée pour ce chantier.</p>' : ''}
+          ${consos.length ? `
+          <div style="font-size:11px;font-weight:bold;margin:8px 0 4px;color:#444;text-transform:uppercase;letter-spacing:.5px">Consommables sortis</div>
+          <table style="width:100%;border-collapse:collapse;margin-bottom:10px;font-size:11px">
+            <thead><tr style="background:#f0f0f0"><th style="padding:4px 8px;text-align:left;border:1px solid #ddd">Désignation</th><th style="padding:4px 8px;text-align:left;border:1px solid #ddd">Référence</th><th style="padding:4px 6px;text-align:right;border:1px solid #ddd">Nombre</th></tr></thead>
+            <tbody>${consos.map(c => `<tr><td style="padding:3px 8px;border:1px solid #eee">${_e(c.description)}</td><td style="padding:3px 8px;border:1px solid #eee">${_e(c.reference || '—')}</td><td style="text-align:right;padding:3px 6px;border:1px solid #eee">${c.nb}</td></tr>`).join('')}</tbody>
+          </table>` : ''}
+          ${!hasP && !hasT && !consos.length ? '<p style="color:#aaa;font-style:italic;font-size:11px">Aucune matière enregistrée pour ce chantier.</p>' : ''}
         </div>`;
     }).join('<hr style="border:none;border-top:1px solid #ccc;margin:20px 0">');
 
@@ -3516,180 +2650,6 @@ ${sections}
     else _notif('Fenêtre bloquée — autorisez les pop-ups', 'alerte');
   }
 
-
-  function _exporterBilanPDF() {
-    if (!_bilanChantier) return;
-    const logoUrl = new URL('../assets/Logo_LBF.png', window.location.href).href;
-
-    const barres    = _data.barres;
-    const profils   = barres.filter(b => b.categorie === 'profil');
-    const toles     = barres.filter(b => b.categorie === 'tole');
-    const surfTole  = b => _surfaceTole(b) * (b.quantite || 1);
-    const poidsTole = b => b.poids_total_kg || 0;
-    const f2   = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
-    const fP   = CalculsStock.formatPoids;
-    const nilD = '—';
-
-    const ch    = _bilanChantier;
-    const chObj = _chantiers.find(c => c.nom === ch);
-    const titre = chObj ? [chObj.numero_affaire, chObj.ville, chObj.nom].filter(Boolean).join(' — ') : ch;
-
-    const pUtil = profils.filter(b => b.statut === 'archivee' && b.chantier_affectation === ch);
-    const pAff  = profils.filter(b => b.statut === 'valide' && b.disponibilite === 'affecte' && b.chantier_affectation === ch);
-    const tUtil = toles.filter(b   => b.statut === 'archivee' && b.chantier_affectation === ch);
-    const tAff  = toles.filter(b   => b.statut === 'valide' && b.disponibilite === 'affecte' && b.chantier_affectation === ch);
-
-    const mlUtil     = pUtil.reduce((s, b) => s + (b.longueur_m || 0), 0);
-    const mlAff      = pAff.reduce((s,  b) => s + (b.longueur_m || 0), 0);
-    const surfUtil   = tUtil.reduce((s, b) => s + surfTole(b), 0);
-    const surfAff    = tAff.reduce((s,  b) => s + surfTole(b), 0);
-    const poidsPUtil = pUtil.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-    const poidsPAff  = pAff.reduce((s,  b) => s + _poidsEffectifProfil(b), 0);
-    const poidsTUtil = tUtil.reduce((s, b) => s + poidsTole(b), 0);
-    const poidsTAff  = tAff.reduce((s,  b) => s + poidsTole(b), 0);
-    const hasP = pUtil.length + pAff.length > 0;
-    const hasT = tUtil.length + tAff.length > 0;
-
-    // Profilés par type → désignation
-    const parType = {};
-    const accP = (list, sfx) => list.forEach(b => {
-      const t = b.section_type || '?', d = b.designation || '?';
-      if (!parType[t]) parType[t] = {};
-      if (!parType[t][d]) parType[t][d] = { mlUtil:0, poidsUtil:0, mlAff:0, poidsAff:0 };
-      parType[t][d][`ml${sfx}`]    += b.longueur_m || 0;
-      parType[t][d][`poids${sfx}`] += _poidsEffectifProfil(b);
-    });
-    accP(pUtil, 'Util'); accP(pAff, 'Aff');
-
-    const profilRowsHtml = Object.entries(parType).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([type, desigs]) => {
-      const de  = Object.entries(desigs).sort((a, b) => a[0].localeCompare(b[0], 'fr'));
-      const tot = de.reduce((a, [, d]) => { a.mlU += d.mlUtil; a.pU += d.poidsUtil; a.mlA += d.mlAff; a.pA += d.poidsAff; return a; }, {mlU:0,pU:0,mlA:0,pA:0});
-      return `<tr style="background:#f5f5f5;font-weight:bold">
-          <td colspan="7" style="padding:5px 8px">${_e(type)}
-            <span style="font-weight:normal;color:#888;font-size:11px;margin-left:8px">${f2(tot.mlU+tot.mlA)} m · ${fP(tot.pU+tot.pA)}</span>
-          </td></tr>` +
-        de.map(([desig, d]) => `<tr>
-          <td style="padding:4px 8px 4px 20px;font-size:12px;color:#555">└ ${_e(desig)}</td>
-          <td style="text-align:right;padding:4px 8px">${d.mlUtil>0?f2(d.mlUtil)+' m':nilD}</td>
-          <td style="text-align:right;padding:4px 8px;color:#888">${fP(d.poidsUtil)}</td>
-          <td style="text-align:right;padding:4px 8px;color:#2471a3">${d.mlAff>0?f2(d.mlAff)+' m':nilD}</td>
-          <td style="text-align:right;padding:4px 8px;color:#2471a3">${fP(d.poidsAff)}</td>
-          <td style="text-align:right;padding:4px 8px;font-weight:bold">${f2(d.mlUtil+d.mlAff)} m</td>
-          <td style="text-align:right;padding:4px 8px;color:#888">${fP(d.poidsUtil+d.poidsAff)}</td>
-        </tr>`).join('');
-    }).join('');
-
-    // Tôles par épaisseur → type_tole
-    const parEp = {};
-    const accT = (list, sfx) => list.forEach(b => {
-      const ep = b.epaisseur_mm ?? '?', ty = b.type_tole || '?';
-      const k  = `${ep}__${ty}`;
-      if (!parEp[k]) parEp[k] = { ep, ty, surfUtil:0, poidsUtil:0, surfAff:0, poidsAff:0 };
-      parEp[k][`surf${sfx}`]  += surfTole(b);
-      parEp[k][`poids${sfx}`] += poidsTole(b);
-    });
-    accT(tUtil, 'Util'); accT(tAff, 'Aff');
-
-    const toleRowsHtml = Object.values(parEp)
-      .sort((a, b) => (a.ep - b.ep) || a.ty.localeCompare(b.ty, 'fr'))
-      .map(d => `<tr>
-        <td style="padding:4px 8px;font-size:12px"><strong>${_e(String(d.ep))} mm</strong> ${_e(d.ty)}</td>
-        <td style="text-align:right;padding:4px 8px">${d.surfUtil>0?f2(d.surfUtil)+' m²':nilD}</td>
-        <td style="text-align:right;padding:4px 8px;color:#888">${fP(d.poidsUtil)}</td>
-        <td style="text-align:right;padding:4px 8px;color:#2471a3">${d.surfAff>0?f2(d.surfAff)+' m²':nilD}</td>
-        <td style="text-align:right;padding:4px 8px;color:#2471a3">${fP(d.poidsAff)}</td>
-        <td style="text-align:right;padding:4px 8px;font-weight:bold">${f2(d.surfUtil+d.surfAff)} m²</td>
-        <td style="text-align:right;padding:4px 8px;color:#888">${fP(d.poidsUtil+d.poidsAff)}</td>
-      </tr>`).join('');
-
-    const date = new Date().toLocaleString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-
-    const html = `<!DOCTYPE html>
-<html lang="fr"><head>
-<meta charset="utf-8">
-<title>Bilan — ${_e(titre)}</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: Arial, sans-serif; font-size: 12px; color: #222; padding: 20px 28px; }
-  h1 { font-size: 16px; font-weight: bold; margin-bottom: 4px; }
-  .subtitle { color: #666; font-size: 11px; margin-bottom: 20px; }
-  h2 { font-size: 13px; font-weight: bold; margin: 16px 0 6px; border-bottom: 1px solid #ddd; padding-bottom: 3px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
-  th { background: #f0f0f0; padding: 5px 8px; text-align: left; font-size: 11px; border: 1px solid #ddd; }
-  th.r { text-align: right; }
-  td { padding: 4px 8px; border: 1px solid #eee; vertical-align: middle; }
-  td.r { text-align: right; }
-  .kpi-total td { font-weight: bold; background: #f9f9f9; border-top: 2px solid #ccc; }
-  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 3px solid #d22323; padding-bottom: 10px; }
-  .header>div { flex: 1; }
-  .header>div:nth-child(2) { text-align: center; }
-  .hdr-titre { font-size: 15px; font-weight: bold; color: #222; }
-  .hdr-sous  { font-size: 11px; color: #666; margin-top: 2px; }
-  .date { font-size: 10px; color: #888; text-align: right; }
-  @media print { body { padding: 10px 16px; } @page { margin: 1cm; } }
-</style>
-</head><body>
-<div class="header">
-  <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Bilan de consommation</div></div>
-  <div class="date">Imprimé le<br>${date}</div>
-</div>
-
-<h1>${_e(titre)}</h1>
-<div class="subtitle">Bilan matière — profilés &amp; tôles</div>
-
-<h2>Résumé</h2>
-<table>
-  <thead>
-    <tr><th rowspan="2">Catégorie</th><th class="r" colspan="2">Utilisés</th><th class="r" colspan="2" style="background:#ddeaf8;color:#2471a3">Affectés (stock)</th><th class="r" rowspan="2">Total poids</th></tr>
-    <tr><th class="r">Métrage</th><th class="r">Poids</th><th class="r" style="background:#eef4fc;color:#2471a3">Métrage</th><th class="r" style="background:#eef4fc;color:#2471a3">Poids</th></tr>
-  </thead>
-  <tbody>
-    ${hasP ? `<tr><td>Profilés</td><td class="r">${f2(mlUtil)} m</td><td class="r">${fP(poidsPUtil)}</td><td class="r" style="color:#2471a3">${mlAff>0?f2(mlAff)+' m':nilD}</td><td class="r" style="color:#2471a3">${fP(poidsPAff)}</td><td class="r"></td></tr>` : ''}
-    ${hasT ? `<tr><td>Tôles</td><td class="r">${f2(surfUtil)} m²</td><td class="r">${fP(poidsTUtil)}</td><td class="r" style="color:#2471a3">${surfAff>0?f2(surfAff)+' m²':nilD}</td><td class="r" style="color:#2471a3">${fP(poidsTAff)}</td><td class="r"></td></tr>` : ''}
-    <tr class="kpi-total"><td>Total poids engagé</td><td class="r"></td><td class="r">${fP(poidsPUtil+poidsTUtil)}</td><td class="r"></td><td class="r" style="color:#2471a3">${fP(poidsPAff+poidsTAff)}</td><td class="r">${fP(poidsPUtil+poidsPAff+poidsTUtil+poidsTAff)}</td></tr>
-  </tbody>
-</table>
-
-${hasP ? `
-<h2>Profilés</h2>
-<table>
-  <thead><tr>
-    <th>Type / Désignation</th>
-    <th class="r">Util. ML</th><th class="r">Util. Poids</th>
-    <th class="r" style="background:#ddeaf8;color:#2471a3">Aff. ML</th><th class="r" style="background:#ddeaf8;color:#2471a3">Aff. Poids</th>
-    <th class="r">Total ML</th><th class="r">Total Poids</th>
-  </tr></thead>
-  <tbody>${profilRowsHtml || '<tr><td colspan="7" style="color:#aaa;text-align:center">—</td></tr>'}</tbody>
-</table>
-` : ''}
-
-${hasT ? `
-<h2>Tôles</h2>
-<table>
-  <thead><tr>
-    <th>Épaisseur / Type</th>
-    <th class="r">Util. m²</th><th class="r">Util. Poids</th>
-    <th class="r" style="background:#ddeaf8;color:#2471a3">Aff. m²</th><th class="r" style="background:#ddeaf8;color:#2471a3">Aff. Poids</th>
-    <th class="r">Total m²</th><th class="r">Total Poids</th>
-  </tr></thead>
-  <tbody>${toleRowsHtml || '<tr><td colspan="7" style="color:#aaa;text-align:center">—</td></tr>'}</tbody>
-</table>
-` : ''}
-
-<script>window.onload = function() { window.print(); }<\/script>
-</body>
-</html>`;
-
-    const win = window.open('', '_blank', 'width=900,height=700');
-    if (win) { win.document.write(html); win.document.close(); }
-    else _notif('Fenêtre bloquée — autorisez les pop-ups pour ce site', 'alerte');
-  }
-
-
-  /* ──────────────────────────────────────────────────────────────
-     ONGLETS
-     ────────────────────────────────────────────────────────────── */
 
   function _basculerOnglet(onglet, garderMode = false) {
     if (onglet === 'sortir' && !garderMode) Sortir.choisirMode('sortir');
@@ -3871,20 +2831,11 @@ ${hasT ? `
       case 't-lieu':
         return uniq(toles.filter(b => b.lieu_stockage).map(b => b.lieu_stockage))
           .map(v => ({ value: v, label: v }));
-      case 'bilan-chantier': {
-        const all = _data.barres || [];
-        const chs = [...new Set(all
-          .filter(b => b.chantier_affectation && (b.statut === 'archivee' || (b.statut === 'valide' && b.disponibilite === 'affecte')))
-          .map(b => b.chantier_affectation)
-        )].sort((a, b) => a.localeCompare(b, 'fr'));
-        return chs.map(v => ({ value: v, label: _labelChantier(v) }));
-      }
       default: return [];
     }
   }
 
   function _getSet(fid) {
-    if (fid === 'bilan-chantier') return _bilanFiltreSet;
     const sets = fid.startsWith('p-') ? _filtresP : _filtresT;
     return sets[fid.slice(2)] || new Set();
   }
@@ -4308,164 +3259,18 @@ ${hasT ? `
 
     // Liens de navigation depuis la synthèse (event delegation — toolbar + contenu)
     const zsyn = document.getElementById('zone-synthese');
-    const _synHandler = e => {
-      const el = e.target.closest('[data-syn-action]');
-      if (!el) return;
-      const action = el.dataset.synAction;
-      const onglet = el.dataset.synOnglet || 'profils';
-      const type   = el.dataset.synType   || '';
-      const dispo  = el.dataset.synDispo  || '';
-        if (action === 'changer-syn-tab') {
-          if (el.dataset.synTab === 'bilan' && !Auth.hasRight('can_validate')) return;
-          _synTab = el.dataset.synTab;
-          _bilanChantier = '';
-          _rendreSynthese();
-        } else if (action === 'toggle-profils-scope') {
-          _synProfilsTous = !_synProfilsTous;
-          _rendreSynthese();
-        } else if (action === 'toggle-toles-scope') {
-          _synTolesTous = !_synTolesTous;
-          _rendreSynthese();
-        } else if (action === 'toggle-type') {
-          const grp      = el.dataset.synTypeGroup;
-          const expanded = el.textContent.trim() === '▶';
-          el.textContent = expanded ? '▼' : '▶';
-          el.style.color = expanded ? 'var(--vert)' : '';
-          const row = el.closest('tr');
-          if (row) row.classList.toggle('expanded', expanded);
-          zsyn.querySelectorAll(`[data-syn-parent="${CSS.escape(grp)}"]`).forEach(tr => {
-            tr.style.display = expanded ? '' : 'none';
-          });
-        } else if (action === 'toggle-all-types') {
-          const icons = zsyn.querySelectorAll('.syn-toggle-icon');
-          const anyCollapsed = [...icons].some(i => i.textContent.trim() === '▶');
-          icons.forEach(icon => {
-            const grp = icon.dataset.synTypeGroup;
-            icon.textContent = anyCollapsed ? '▼' : '▶';
-            icon.style.color = anyCollapsed ? 'var(--vert)' : '';
-            const row = icon.closest('tr');
-            if (row) row.classList.toggle('expanded', anyCollapsed);
-            zsyn.querySelectorAll(`[data-syn-parent="${CSS.escape(grp)}"]`).forEach(tr => {
-              tr.style.display = anyCollapsed ? '' : 'none';
-            });
-          });
-          el.textContent = anyCollapsed ? '▲ Réduire' : '▼ Déployer';
-        } else if (action === 'export-bilan-pdf') {
-          _exporterBilanPDF();
-        } else if (action === 'print-bilan-selection') {
-          const checked = [...zsyn.querySelectorAll('.bilan-ch-check:checked')].map(cb => cb.dataset.ch);
-          const tous    = [...zsyn.querySelectorAll('.bilan-ch-check')].map(cb => cb.dataset.ch);
-          _imprimerBilanChantiers(checked.length > 0 ? checked : tous);
-        } else if (action === 'print-syn-profils') {
-          _imprimerSynProfils();
-        } else if (action === 'print-syn-toles') {
-          _imprimerSynToles();
-        } else if (action === 'rechercher-sorties') {
-          const deb = zsyn.querySelector('#syn-sorties-debut')?.value;
-          const fin = zsyn.querySelector('#syn-sorties-fin')?.value;
-          if (deb) _synSortiesDebut = deb;
-          if (fin) _synSortiesFin   = fin;
-          _synSortiesCache = null;
-          _rendreSynthese();
-        } else if (action === 'print-syn-sorties') {
-          _imprimerSortiesToles();
-        } else if (action === 'voir-desig') {
-          const desig = el.dataset.synDesig || '';
-          _basculerOnglet('profils');
-          if (type)  { _filtresP.type.clear();  _filtresP.type.add(type); }
-          if (desig) { _filtresP.desig.clear(); _filtresP.desig.add(desig); }
-          _filtrer();
-        } else if (action === 'voir-type') {
-          _basculerOnglet(onglet);
-          if (onglet === 'profils' && type) { _filtresP.type.clear(); _filtresP.type.add(type); }
-          else if (onglet === 'toles' && type) { _filtresT.type.clear(); _filtresT.type.add(type); }
-          _filtrer();
-        } else if (action === 'voir-dispo') {
-          _basculerOnglet(onglet);
-          if (dispo) {
-            const sets = onglet === 'profils' ? _filtresP : _filtresT;
-            sets.dispo.clear(); sets.dispo.add(dispo);
-          }
-          _filtrer();
-        } else if (action === 'voir-epaisseur') {
-          _basculerOnglet('toles');
-          const ep = el.dataset.synEp;
-          if (ep) { _filtresT.epaisseur.clear(); _filtresT.epaisseur.add(ep); }
-          _filtrer();
-        } else if (action === 'voir-tole-ep') {
-          _basculerOnglet('toles');
-          const ep = el.dataset.synEp;
-          const ty = el.dataset.synType;
-          if (ty) { _filtresT.type.clear(); _filtresT.type.add(ty); }
-          if (ep) { _filtresT.epaisseur.clear(); _filtresT.epaisseur.add(ep); }
-          _filtrer();
-        } else if (action === 'voir-barre-bilan') {
-          const barreId  = el.dataset.barreId;
-          const barreCat = el.dataset.barreCat;
-          if (!barreId) return;
-          if (barreCat === 'tole') ouvrirDetailTole(barreId, { readOnly: true });
-          else ouvrirDetailProfil(barreId, { readOnly: true });
-        } else if (action === 'voir-bilan-chantier') {
-          if (!Auth.hasRight('can_validate')) return;
-          _bilanChantier = el.dataset.synChantier;
-          _rendreSynthese();
-        } else if (action === 'retour-bilan') {
-          _bilanChantier = '';
-          _bilanFiltreSet = new Set();
-          _rendreSynthese();
-        } else if (action === 'bilan-niveau') {
-          const niv = el.dataset.niveau;
-          if (niv) {
-            _bilanNiveau = niv;
-            document.querySelectorAll('.bilan-table-detail').forEach(t => t.dataset.niveau = niv);
-            document.querySelectorAll('.bilan-niv-btn').forEach(b => b.classList.toggle('active', b.dataset.niveau === niv));
-          }
-        } else if (action === 'bilan-sort') {
-          const c = el.dataset.bilanCol;
-          if (c) {
-            if (_bilanSort.col === c) {
-              _bilanSort.dir = _bilanSort.dir === 'asc' ? 'desc' : 'asc';
-            } else {
-              _bilanSort.col = c;
-              _bilanSort.dir = c === 'chantier' ? 'asc' : 'desc';
-            }
-            _rendreSynthese();
-          }
-        } else if (action === 'toggle-bilan-filtre') {
-          e.stopPropagation();
-          _ouvrirFiltrePanel('bilan-chantier', el, () => {
-            _appliquerFiltreChBilan(zsyn);
-            const btn = zsyn?.querySelector('.th-filtre-btn[data-filtre="bilan-chantier"]');
-            if (btn) {
-              const n = _bilanFiltreSet.size;
-              btn.textContent = n === 0 ? 'Tous' : `${n} chantier${n > 1 ? 's' : ''}`;
-              btn.classList.toggle('th-filtre-actif', n > 0);
-            }
-          });
-        }
-    };
-    if (zsyn) zsyn.addEventListener('click', _synHandler);
-    document.getElementById('toolbar-synthese')?.addEventListener('click', _synHandler);
+    document.getElementById('toolbar-synthese')?.addEventListener('click', e => {
+      const onglet = e.target.closest('[data-syn-tab]')?.dataset.synTab;
+      if (!onglet) return;
+      _synTab = onglet;
+      _rendreSynthese();
+      document.querySelector('.zone-tableau').scrollTop = 0;
+    });
 
     // Seuils d'alerte tôles — sauvegarde au changement de la valeur
     zsyn?.addEventListener('change', e => {
-      const inp = e.target.closest('.syn-seuil-input');
-      if (inp) {
-        const ep = parseFloat(inp.dataset.ep);
-        if (!isNaN(ep)) { _sauvegarderSeuil(ep, inp.value).then(() => { _majAlerteSeuil(); _rendreSynthese(); }); }
-        return;
-      }
-      if (e.target.id === 'bilan-check-all') {
-        const checked = e.target.checked;
-        zsyn.querySelectorAll('.bilan-ch-check').forEach(cb => { cb.checked = checked; });
-        return;
-      }
-      if (e.target.classList.contains('bilan-ch-check')) {
-        const all = zsyn.querySelectorAll('.bilan-ch-check');
-        const n   = [...all].filter(cb => cb.checked).length;
-        const ca  = zsyn.querySelector('#bilan-check-all');
-        if (ca) { ca.checked = n === all.length; ca.indeterminate = n > 0 && n < all.length; }
-      }
+      const inp = e.target.closest('.syn-seuil-input'), ep = parseFloat(inp?.dataset.ep);
+      if (!isNaN(ep)) _sauvegarderSeuil(ep, inp.value).then(() => { _majAlerteSeuil(); _rendreSynthese(); });
     });
 
 
