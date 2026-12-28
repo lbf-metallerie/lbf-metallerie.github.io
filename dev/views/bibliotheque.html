@@ -385,6 +385,8 @@ button.cmd-ligne, .cmd-nom { cursor:pointer; } .cmd-ligne > div:first-child, .cm
 .cmd-etat { flex:none; padding:3px 9px; border-radius:4px; background:#fff3cd; color:#6d5000; font-size:13px; font-weight:bold; } .cmd-etat.recue { background:#eaf3eb; color:#234a28; }
 .cmd-info { margin:10px 0; padding:11px 14px; border:1px solid #2d5f32; border-radius:8px; background:#eaf3eb; color:#234a28; } .cmd-vide { padding:16px; border:1px dashed #aaa; border-radius:8px; background:#fff; color:#5a5a5a; text-align:center; } .cmd-aide { margin:8px 2px; color:#5a5a5a; font-size:14px; }
 .cmd-deux { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; } .cmd-deux .btn { min-height:46px; border-radius:8px; }
+.cmd-pc { display:none; }
+@media (min-width:1000px) { .cmd { max-width:1500px; } .cmd:is(.vue-saisie, .vue-reception) { max-width:900px; } .cmd-cols { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 36px; align-items:start; } .cmd-cols.large-gauche { grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); } .cmd-cols > div > :first-child { margin-top:0; } .cmd-pc { display:block; } .cmd-mail { overflow-x:auto; } }
 .cmd-mail { padding:12px 14px; border:1px solid #bbb; border-radius:8px; background:#fff; } .cmd-mail > p { padding:4px 0; border-bottom:1px solid #e5e5e5; overflow-wrap:anywhere; } .cmd-mail > p small { color:#5a5a5a; } .cmd-mail > div { margin-top:12px; overflow-x:auto; }
 @media (max-width:700px) { #panel-commandes { padding:14px 12px 30px; }
   /* Aperçu seulement : le mail garde ses largeurs */
@@ -695,9 +697,9 @@ button.cmd-ligne, .cmd-nom { cursor:pointer; } .cmd-ligne > div:first-child, .cm
 <script src="../js/bibliotheque.js?v=20261280"></script>
 <script src="../js/calculs-stock.js?v=20261241"></script>
 <script src="../js/calculs-toles.js?v=20261227"></script>
-<script src="../js/commande-mail.js?v=20261240"></script>
+<script src="../js/commande-mail.js?v=20261310"></script>
 <script src="../js/calculs-commandes.js?v=20261240"></script>
-<script src="../js/commandes.js?v=20261270"></script>
+<script src="../js/commandes.js?v=20261310"></script>
 <script src="../js/calcul-toles.js?v=20261240"></script>
 <script src="../js/debit.js?v=20261250"></script>
 <script>

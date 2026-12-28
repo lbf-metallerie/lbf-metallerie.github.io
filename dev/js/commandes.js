@@ -93,28 +93,32 @@ const Commandes = (() => {
   const _texte = l => { const d = C.decrire(l); return `<strong>${_e(d.nom)}</strong><small>${_e(d.detail)}</small>`; };
 
   function _htmlPrevoir() {
-    E.prevoir = C.aPrevoir({ ...E.donnees, commandes: E.liste });
+    E.prevoir = C.aPrevoir({ ...E.donnees, commandes: [...E.liste, _brouillon()] });
     return `<h3>À prévoir <small>${E.prevoir.length || ''}</small></h3>${E.prevoir.map((p, i) => `<div class="cmd-ligne"><div>${_texte(p.ligne)}<small${p.bas ? ' class="bas"' : ''}>${_e(p.motif)}</small></div>
       ${_bouton('prevoir', 'Ajouter', 'btn-gris', ` data-i="${i}" aria-label="Ajouter ${_e(C.decrire(p.ligne).nom)}"`)}</div>`).join('') || '<p class="cmd-vide">Rien à prévoir : tout est au-dessus des seuils ou déjà en commande.</p>'}`;
   }
 
+  /** Deux colonnes sur ordinateur, à la suite sur téléphone. */
+  const _cols = (gauche, droite, classe = '') => `<div class="cmd-cols ${classe}"><div>${gauche}</div><div>${droite}</div></div>`;
+  const _apercu = m => `<div class="cmd-mail"><p><small>À</small> ${_e(E.adresse || 'adresse à renseigner dans Administration → Fournisseurs et achats')}</p><p><small>Objet</small> ${_e(m.objet)}</p><div>${CommandeMail.html(m, LOGO)}</div></div>`;
+  const _majApercu = () => { const z = document.getElementById('cmd-apercu'); if (z) z.innerHTML = _apercu(C.mail(_brouillon(), _nom())); };
+
   const VUES = {
     accueil() {
       const b = _brouillon(), faites = E.liste.filter(c => c.etat !== 'brouillon').sort((a, c) => new Date(c.demandee_le) - new Date(a.demandee_le));
-      return `${_bouton('vue', b.lignes.length ? `Reprendre la commande en cours (${b.lignes.length})` : 'Nouvelle commande', 'btn-rouge cmd-grand', ' data-v="cours"')}${_htmlPrevoir()}
-        ${faites.length ? `<h3>Déjà demandées</h3>${faites.map(c => `<button type="button" class="cmd-ligne" data-cmd="ouvrir" data-id="${c.id}"><div><strong>${_jour(c.demandee_le)}</strong><small>${_e(C.resume(c.lignes))}</small></div>
-          <span class="cmd-etat ${c.etat}">${c.etat === 'recue' ? 'Reçue' : 'Demandée'}</span></button>`).join('')}` : ''}`;
+      return _cols(`${_bouton('vue', b.lignes.length ? `Reprendre la commande en cours (${b.lignes.length})` : 'Nouvelle commande', 'btn-rouge cmd-grand', ' data-v="cours"')}${_htmlPrevoir()}`,
+        `<h3>Déjà demandées</h3>${faites.length ? faites.map(c => `<button type="button" class="cmd-ligne" data-cmd="ouvrir" data-id="${c.id}"><div><strong>${_jour(c.demandee_le)}</strong><small>${_e(C.resume(c.lignes))}</small></div>
+          <span class="cmd-etat ${c.etat}">${c.etat === 'recue' ? 'Reçue' : 'Demandée'}</span></button>`).join('') : '<p class="cmd-vide">Aucune commande demandée.</p>'}`, 'egales');
     },
     cours() {
       const c = _brouillon();
-      return `${_retour('accueil', 'Commandes')}<h3>Ma commande <small>${_pl(c.lignes.length, 'ligne')}</small></h3>
+      return `${_retour('accueil', 'Commandes')}<h3>Ma commande <small>${_pl(c.lignes.length, 'ligne')}</small></h3>${_cols(`
         ${_parFamille(c.lignes, ({ l, i }) => `<div class="cmd-ligne"><button type="button" class="cmd-nom" data-cmd="editer" data-i="${i}" aria-label="Modifier ${_e(C.decrire(l).nom)}">${_texte(l)}</button>
           <div class="cmd-nb"><button type="button" data-cmd="moins" data-i="${i}" aria-label="${l.nb > 1 ? 'Un de moins' : 'Retirer'}">${l.nb > 1 ? '−' : '✕'}</button><input inputmode="numeric" data-nb="${i}" value="${l.nb}" aria-label="Nombre, ${_e(C.decrire(l).nom)}"><button type="button" data-cmd="plus" data-i="${i}" aria-label="Un de plus">+</button></div></div>`)
           || '<p class="cmd-vide">Rien pour le moment. Ajoutez une ligne ou reprenez ce qui est à prévoir.</p>'}
-        ${_bouton('saisir', '+ Ajouter une ligne', 'btn-gris cmd-grand')}${_htmlPrevoir()}
-        <h3>Livraison</h3><div class="cmd-form"><label>Souhaitée le<input type="date" id="cmd-livraison" value="${_e(c.livraison)}"></label><label>Lieu<select id="cmd-lieu">${['Atelier', 'Chantier'].map(x => `<option${x === c.lieu ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
+        ${_bouton('saisir', '+ Ajouter une ligne', 'btn-gris cmd-grand')}${_htmlPrevoir()}`, `<h3>Livraison</h3><div class="cmd-form"><label>Souhaitée le<input type="date" id="cmd-livraison" value="${_e(c.livraison)}"></label><label>Lieu<select id="cmd-lieu">${['Atelier', 'Chantier'].map(x => `<option${x === c.lieu ? ' selected' : ''}>${x}</option>`).join('')}</select></label>
           <label class="large">Remarque pour les achats<textarea id="cmd-remarque" rows="2" placeholder="Facultatif">${_e(c.remarque)}</textarea></label></div>
-        ${_bouton('vue', 'Préparer le mail', 'btn-rouge cmd-grand', ` data-v="mail"${c.lignes.length ? '' : ' disabled'}`)}`;
+        ${_bouton('vue', 'Préparer le mail', 'btn-rouge cmd-grand', ` data-v="mail"${c.lignes.length ? '' : ' disabled'}`)}${c.lignes.length ? `<div class="cmd-pc"><h3>Aperçu du mail</h3><div id="cmd-apercu">${_apercu(C.mail(c, _nom()))}</div></div>` : ''}`)}`;
     },
     saisie() {
       const l = E.edition === null ? {} : _brouillon().lignes[E.edition], f = E.famille;
@@ -139,10 +143,9 @@ const Commandes = (() => {
     mail() {
       const c = E.ouverte || _brouillon(), envoyee = c.etat !== 'brouillon', m = C.mail(c, _nom()), tel = _tel();
       return `${envoyee ? _retour('detail', 'La commande') : _retour('cours', 'Ma commande')}<h3>Le mail</h3>
-        <div class="cmd-mail"><p><small>À</small> ${_e(E.adresse || 'adresse à renseigner dans Administration → Fournisseurs et achats')}</p><p><small>Objet</small> ${_e(m.objet)}</p><div>${CommandeMail.html(m, LOGO)}</div></div>
-        ${E.envoi ? `<div class="cmd-info">${E.envoi}</div><h3>Le mail est parti ?</h3>${_bouton('envoyee', 'Oui, commande demandée', 'btn-rouge cmd-grand')}${_bouton('pas-envoyee', 'Pas encore', 'btn-gris cmd-grand')}`
-          : `${_bouton('envoyer', tel ? 'Copier et ouvrir ma messagerie' : 'Ouvrir dans Outlook', 'btn-rouge cmd-grand')}${tel ? '<p class="cmd-aide">Le mail est copié avec ses tableaux : dans la messagerie, appuyez longuement dans le message puis « Coller ».</p>' : ''}
-            <div class="cmd-deux">${_bouton('copier', 'Copier seulement')}${_bouton('texte', 'Ouvrir en texte simple')}</div>${envoyee ? '' : _bouton('envoyee', 'Déjà envoyé : passer en « Demandée »', 'btn-gris cmd-grand')}`}`;
+        ${_cols(_apercu(m), `${E.envoi ? `<div class="cmd-info">${E.envoi}</div><h3>Le mail est parti ?</h3>${_bouton('envoyee', 'Oui, commande demandée', 'btn-rouge cmd-grand')}${_bouton('pas-envoyee', 'Pas encore', 'btn-gris cmd-grand')}`
+          : `${_bouton('envoyer', tel ? 'Copier et ouvrir ma messagerie' : 'Ouvrir dans Outlook', 'btn-rouge cmd-grand')}${tel ? '<p class="cmd-aide">Le mail est copié avec ses tableaux : dans la messagerie, appuyez longuement dans le message puis « Coller ».</p>' : '<p class="cmd-aide">« Ouvrir dans Outlook » donne exactement ce mail, logo compris. Avec « Copier seulement », le nom de l\'entreprise remplace le logo ; après avoir collé, choisissez l\'icône « Conserver la mise en forme source » pour garder police et couleurs.</p>'}
+            <div class="cmd-deux">${_bouton('copier', 'Copier seulement')}${_bouton('texte', 'Ouvrir en texte simple')}</div>${envoyee ? '' : _bouton('envoyee', 'Déjà envoyé : passer en « Demandée »', 'btn-gris cmd-grand')}`}`, 'large-gauche')}`;
     },
     detail() {
       const c = E.ouverte, recue = c.etat === 'recue';
@@ -171,7 +174,7 @@ const Commandes = (() => {
   function _rendre(haut = false) {
     const p = _panneau();
     if (!p) return;
-    p.innerHTML = `<div class="cmd">${E.erreur ? `<p class="deb-erreur" role="alert">${_e(E.erreur)}</p>` : ''}${E.info ? `<p class="cmd-info" role="status">${_e(E.info)}</p>` : ''}${E.donnees ? VUES[E.vue]() : '<p class="cmd-vide">Chargement…</p>'}</div>`;
+    p.innerHTML = `<div class="cmd vue-${E.vue}">${E.erreur ? `<p class="deb-erreur" role="alert">${_e(E.erreur)}</p>` : ''}${E.info ? `<p class="cmd-info" role="status">${_e(E.info)}</p>` : ''}${E.donnees ? VUES[E.vue]() : '<p class="cmd-vide">Chargement…</p>'}</div>`;
     if (haut) window.scrollTo(0, 0);
   }
 
@@ -295,6 +298,7 @@ const Commandes = (() => {
       else if (t.id === 'cmd-lieu') _modifier({ lieu: t.value });
       else if (t.id === 'cmd-remarque') _modifier({ remarque: t.value });
       else if (t.id === 'cmd-serie') document.getElementById('cmd-section').innerHTML = _sections(t.value).map(x => `<option>${_e(x)}</option>`).join('');
+      if (['cmd-livraison', 'cmd-lieu', 'cmd-remarque'].includes(t.id)) _majApercu();
     });
     p.addEventListener('click', async e => {
       const b = e.target.closest('[data-cmd]');
