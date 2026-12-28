@@ -300,6 +300,17 @@
     .fiche-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); flex: none; gap: 8px; padding: 8px 16px calc(14px + env(safe-area-inset-bottom, 0px)); } .fiche-actions button { display: grid; place-items: center; gap: 2px; min-height: 60px; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: bold 14px Tahoma, sans-serif; cursor: pointer; } .fiche-actions svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
     .fiche-saisie .modale-titre { font: bold 20px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; } .fiche-saisie :is(.fiche-infos, #dprofil-utiliser-zone) :is(select, input:not([type=radio]), textarea, button) { min-height: 44px; border-radius: 6px !important; font-size: 16px !important; }
     @media (max-width: 768px) { .modale-bg:is(.fiche-vue, .fiche-saisie) { align-items: flex-end; padding: env(safe-area-inset-top, 0px) 0 0; } .modale-bg:is(.fiche-vue, .fiche-saisie) .modale { width: 100%; max-width: 100%; border-radius: 12px 12px 0 0; } .fiche-vue .modale { height: 92dvh; } .fiche-saisie .modale > .fiche-infos { grid-template-columns: 1fr; } }
+    /* Ajouter des profilés */
+    #m-ajout-profil .modale { display: flex; flex-direction: column; width: 940px; height: min(760px, 92dvh); padding: 0; overflow: hidden; font: 14px/1.4 Tahoma, sans-serif; color: #222; } .aj-tete { display: flex; flex: none; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid #ddd; } .aj-tete h2 { font-size: 21px; } .aj-corps { flex: 1; min-height: 0; padding: 4px 20px 20px; overflow-y: auto; overscroll-behavior: contain; } .aj-corps h3 { margin: 18px 0 8px; font-size: 16px; color: #333; } .aj-note { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--or-bg); color: #6d5000; }
+    .aj-ligne { margin-bottom: 8px; padding: 12px 14px 6px; border: 1px solid #d0d0d0; border-radius: 8px; background: #f7f7f8; } .aj-champs { display: grid; grid-template-columns: minmax(0, 1fr) 130px 90px 150px 44px; gap: 10px; align-items: end; } .aj-champs label, .aj-champ { display: grid; gap: 4px; align-content: start; min-width: 0; font-size: 13px; color: #5a5a5a; }
+    #m-ajout-profil :is(input:not([type=checkbox]), select) { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid #bbb; border-radius: 8px; background: white; color: #222; font: 16px Tahoma, sans-serif; box-sizing: border-box; } #m-ajout-profil :is(input, select):focus { outline: 2px solid var(--rouge); outline-offset: -1px; border-color: var(--rouge); } #m-ajout-profil [aria-invalid] { border-color: #c01d24; background: #fdeeee; }
+    .aj-suppr { height: 44px; border: 0; background: none; color: #777; font-size: 17px; cursor: pointer; } .aj-suppr:hover { color: #a3161c; } .aj-section { position: relative; min-width: 0; }
+    .aj-liste { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; max-height: 300px; padding: 5px; border: 1px solid #bbb; border-radius: 8px; background: white; box-shadow: 0 10px 28px rgba(0,0,0,.25); overflow-y: auto; } .aj-liste button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 6px; background: none; color: #222; font: 14px Tahoma, sans-serif; text-align: left; cursor: pointer; } .aj-liste button:hover { background: #f3f3f3; } .aj-liste [aria-selected=true] { background: #e8edf5; } .aj-liste strong { font-size: 16px; } .aj-liste small { font-size: 13px; color: #5a5a5a; text-align: right; } .aj-liste p { padding: 12px; color: #5a5a5a; }
+    .aj-info { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .aj-info span { font-weight: bold; color: #2d5f32; } .aj-info button { min-height: 40px; margin-left: auto; padding: 0; border: 0; background: none; color: #a3161c; font: 13px Tahoma, sans-serif; text-decoration: underline; text-align: right; cursor: pointer; } .aj-faute { margin: 6px 0; color: #b3161d; font-weight: bold; }
+    .aj-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 12px; padding: 8px 0 10px; border-top: 1px solid #ddd; } .aj-options[hidden] { display: none; } .aj-ajouts { display: flex; flex-wrap: wrap; gap: 8px; } .aj-commun { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; } .aj-case { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; color: #222; } .aj-case:has(:disabled) { color: #777; } .aj-case input { width: 20px; height: 20px; }
+    #m-ajout-profil :is(.ch-btn-creer, .fv-btn-creer, .ch-btn-confirmer, .fv-btn-confirmer, .ch-btn-annuler, .fv-btn-annuler) { min-height: 44px; padding: 0 12px !important; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 14px Tahoma, sans-serif !important; cursor: pointer; }
+    .aj-pied { display: flex; flex: none; align-items: center; gap: 8px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #ccc; } .aj-pied p { flex: 1; min-width: 0; } .aj-pied :is(strong, small) { display: block; } .aj-pied strong { font-size: 16px; } .aj-pied small { font-size: 13px; color: #5a5a5a; } .aj-pied .ch-bouton { min-height: 48px; padding: 0 20px; font-size: 15px; }
+    @media (max-width: 768px) { #m-ajout-profil { align-items: flex-end; padding: env(safe-area-inset-top, 0px) 0 0; } #m-ajout-profil .modale { width: 100%; max-width: 100%; height: 94dvh; border-radius: 12px 12px 0 0; } .aj-tete { padding: 8px 14px; } .aj-corps { padding: 0 14px 20px; } .aj-champs { grid-template-columns: 1fr 72px 1.1fr 40px; gap: 8px; } .aj-section { grid-column: 1 / 4; } .aj-suppr { grid-column: 4; grid-row: 1; } .aj-champs > label:last-of-type { grid-column: 3 / 5; } .aj-ajouts .ch-bouton { flex: 1 1 100%; } .aj-commun { grid-template-columns: minmax(0, 1fr); } .aj-pied { flex-wrap: wrap; padding-inline: 14px; } .aj-pied p { flex-basis: 100%; } .aj-pied p:empty { display: none; } .aj-pied .ch-bouton:last-child { flex: 1; } }
     /* Inventaire et scan */
     #section-inventaire h2 { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; } #section-inventaire h3 { margin: 20px 2px 8px; font-size: 15px; color: #444; } #section-inventaire svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } #section-inventaire .ad-ligne > svg:last-child { width: 18px; color: #777; } #section-inventaire .inv-retour { display: grid; } #section-inventaire small.inv-jamais { color: #a3161c; }
     .inv-scan { display: flex; justify-content: center; align-items: center; gap: 12px; width: 100%; min-height: 60px; border: 0; border-radius: 8px; background: var(--noir); color: white; font: bold 17px Tahoma, sans-serif; cursor: pointer; } .inv-avance { height: 10px; border-radius: 5px; background: #d4d4d4; overflow: hidden; } .inv-avance i { display: block; height: 100%; background: var(--vert); } .inv-lieu { display: flex; justify-content: space-between; align-items: center; min-height: 44px; margin-top: 14px; } #section-inventaire .inv-lieu h3 { margin: 0 2px; font-size: 17px; color: #222; } .inv-lieu button { min-height: 44px; padding: 0 4px; border: 0; background: none; color: #a3161c; font: 15px Tahoma, sans-serif; text-decoration: underline; cursor: pointer; }
@@ -1297,106 +1308,9 @@
       padding: 3px 0; font-size: 13px; cursor: pointer;
     }
 
-    /* ── MODE TABS AJOUT PROFILÉ ─────────────────────────────── */
-    .mode-ajout-tabs {
-      display: flex;
-      gap: 0;
-      border-bottom: 2px solid var(--gris-clair);
-      margin-bottom: 16px;
-    }
-    .mode-tab {
-      background: none;
-      border: none;
-      border-bottom: 2px solid transparent;
-      margin-bottom: -2px;
-      padding: 7px 18px;
-      font-size: 14px;
-      cursor: pointer;
-      color: #666;
-      transition: color .15s;
-    }
-    .mode-tab.active {
-      color: var(--rouge);
-      border-bottom-color: var(--rouge);
-      font-weight: 600;
-    }
-    .mode-tab:hover:not(.active) { color: #333; }
-
-    /* ── TABLE LIGNES COMMANDE ───────────────────────────────── */
     .table-lignes-cmd-wrap { overflow-x: auto; margin: 8px 0 6px; }
-    .table-lignes-cmd {
-      width: 100%;
-      border-collapse: collapse;
-      font-size: 13px;
-      min-width: 600px;
-    }
-    .table-lignes-cmd th {
-      background: var(--gris-clair);
-      padding: 6px 7px;
-      font-size: 12px;
-      font-weight: 600;
-      text-align: left;
-      white-space: nowrap;
-    }
-    .table-lignes-cmd td { padding: 4px 4px; border-bottom: 1px solid #eee; vertical-align: middle; }
-    .table-lignes-cmd select,
-    .table-lignes-cmd input[type=number],
-    .table-lignes-cmd input[type=text] {
-      width: 100%;
-      padding: 4px 6px;
-      border: 1px solid #ccc;
-      border-radius: 3px;
-      font-size: 12px;
-      box-sizing: border-box;
-    }
-    .col-cmd-type  { width: 120px; }
-    .col-cmd-desig { width: 100px; }
-    .col-cmd-classe{ width: 95px;  }
-    .col-cmd-long  { width: 90px;  }
-    .col-cmd-qte   { width: 48px;  }
-    .col-cmd-del   { width: 30px;  }
-    .btn-ajouter-ligne {
-      background: none;
-      border: 1px dashed var(--rouge);
-      color: var(--rouge);
-      padding: 5px 14px;
-      border-radius: 3px;
-      cursor: pointer;
-      font-size: 13px;
-      margin-top: 2px;
-    }
-    .btn-ajouter-ligne:hover { background: #fff5f5; }
-    .inv-barres-list { display: flex; flex-direction: column; gap: 0; margin: 8px 0 4px; }
-    .inv-ligne { border-top: 2px solid var(--rouge); border-bottom: 1px solid #e0e0e0; background: #fff; margin-bottom: 10px; border-radius: 0 0 4px 4px; }
-    .inv-row-1, .inv-row-2, .inv-row-3 { display: flex; gap: 6px; align-items: flex-end; padding: 6px 8px; flex-wrap: wrap; }
-    .inv-row-2 { border-top: 1px solid #ebebeb; background: #f8f8f8; }
-    .inv-row-3 { border-top: 1px solid #ebebeb; flex-wrap: wrap; gap: 6px; }
-    .inv-ctrl { padding: 4px 5px; border: 1px solid #ccc; border-radius: 3px; font-size: 12px; box-sizing: border-box; }
-    .inv-sel-type  { flex: 1.2; min-width: 95px; }
-    .inv-sel-desig { flex: 2;   min-width: 140px; }
-    .inv-inp-long  { width: 90px; flex-shrink: 0; }
-    .inv-qte       { width: 60px; flex-shrink: 0; }
-    .inv-classe    { min-width: 90px; }
-    .inv-origine   { flex: 1; min-width: 110px; }
-    .inv-fournisseur { flex: 1; min-width: 120px; }
-    .inv-ref       { flex: 1; min-width: 130px; }
-    .inv-commentaire { flex: 1; min-width: 130px; }
-    .inv-picker-chantier { flex: 1; min-width: 200px; }
-    .inv-picker-chantier:has(.cmd-chantier) { flex: 2; }
-    .cmd-chantier  { flex: 2; min-width: 165px; }
-    .cmd-classe    { min-width: 110px; }
-    .cmd-qte       { width: 65px; flex-shrink: 0; }
-    .cmd-commentaire { flex: 1; min-width: 120px; }
     .lieu-btn-carte { background: var(--rouge); border: none; border-radius: 50%; width: 24px; height: 24px; cursor: pointer; font-size: 13px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; line-height: 1; }
     .lieu-btn-carte:hover { opacity: .8; }
-    .btn-inv-schema { background: none; border: none; cursor: pointer; font-size: 15px; padding: 2px 3px; opacity: 0.35; transition: opacity .15s; flex-shrink: 0; }
-    .btn-inv-schema:not([disabled]) { opacity: 1; }
-    .btn-inv-schema[disabled] { cursor: default; }
-    .inv-id-cell { flex-shrink: 0; min-width: 72px; }
-    .inv-id-chip { display: inline-block; font-family: Impact, sans-serif; font-size: 15px; letter-spacing: 1.5px; color: var(--rouge); background: #1a1a1a; padding: 2px 7px; border-radius: 3px; white-space: nowrap; }
-    .inv-poids-cell { font-size: 12px; color: #777; flex: 1; }
-    .cmd-header-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; margin-bottom: 10px; }
-    .inv-row-2 .cmd-lieu { flex: 1; min-width: 0; }
     .btn-suppr-ligne {
       background: none;
       border: none;
@@ -1968,50 +1882,24 @@
   <!-- ══════════════════════════════════════════════════════════════
        MODALE 1 — AJOUT PROFILÉ
        ══════════════════════════════════════════════════════════════ -->
-  <div id="m-ajout-profil" class="modale-bg" role="dialog" aria-modal="true" aria-label="Ajouter un profilé">
-    <div class="modale modale-lg">
-      <div class="modale-titre">Ajouter un profilé au stock</div>
-
-      <!-- Toggle mode -->
-      <div class="mode-ajout-tabs">
-        <button type="button" class="mode-tab active" data-mode="inventaire">Inventaire</button>
-        <button type="button" class="mode-tab" data-mode="commande">Réception commande</button>
-      </div>
-
-      <!-- ── PANEL INVENTAIRE ────────────────────────────────── -->
-      <div id="ap-panel-inventaire" class="ap-panel">
-
-        <div class="fr" style="margin-bottom:10px">
-          <label>Lieu de stockage</label>
-          <div id="ap-lieu" class="lieu-cascade"></div>
+  <div id="m-ajout-profil" class="modale-bg" role="dialog" aria-modal="true" aria-labelledby="aj-titre">
+    <div class="modale">
+      <header class="aj-tete"><h2 id="aj-titre">Ajouter des profilés</h2><button type="button" class="fiche-fermer" data-aj="fermer" aria-label="Fermer">✕</button></header>
+      <div class="aj-corps">
+        <p id="aj-note" class="aj-note" hidden>Ces barres seront visibles après validation par un administrateur.</p>
+        <h3>Barres</h3>
+        <div id="aj-lignes"></div>
+        <div class="aj-ajouts"><button type="button" class="ch-bouton" data-aj="meme">+ Même section, autre longueur</button><button type="button" class="ch-bouton" data-aj="autre">+ Autre section</button></div>
+        <h3>Pour toutes les barres</h3>
+        <div class="aj-commun">
+          <div class="aj-champ">Rangement<div id="ap-lieu" class="lieu-cascade"></div></div>
+          <div class="aj-champ">Chantier (facultatif)<div id="aj-chantier"></div><label class="aj-case"><input type="checkbox" id="aj-reserver" disabled> Réserver les barres à ce chantier</label></div>
+          <div class="aj-champ">Fournisseur (facultatif)<div id="aj-fournisseur"></div></div>
+          <label class="aj-champ">N° de commande ou de BL (facultatif)<input type="text" id="aj-bl" maxlength="80" autocomplete="off"></label>
         </div>
-
-        <div class="inv-barres-list" id="ap-inv-list"></div>
-        <button type="button" id="ap-inv-ajouter-ligne" class="btn-ajouter-ligne">+ Ajouter une barre</button>
+        <p id="aj-erreur" class="aj-faute" role="alert" hidden></p>
       </div>
-
-      <!-- ── PANEL RÉCEPTION COMMANDE ────────────────────────── -->
-      <div id="ap-panel-commande" class="ap-panel" style="display:none">
-
-        <div class="cmd-header-fields">
-          <div class="fr">
-            <label>Fournisseur</label>
-            <div id="ap-cmd-fournisseur-picker"></div>
-          </div>
-          <div class="fr">
-            <label>Réf. commande / BL</label>
-            <input type="text" id="ap-cmd-ref" placeholder="N° bon de commande">
-          </div>
-        </div>
-
-        <div class="inv-barres-list" id="ap-cmd-list"></div>
-        <button type="button" id="ap-cmd-ajouter-ligne" class="btn-ajouter-ligne">+ Ajouter une référence</button>
-      </div>
-
-      <div class="modale-footer">
-        <button class="btn-modale btn-modale-gris" onclick="document.getElementById('m-ajout-profil').classList.remove('open')">Annuler</button>
-        <button class="btn-modale btn-modale-rouge btn-soumettre">Enregistrer</button>
-      </div>
+      <footer class="aj-pied"><p id="aj-total" aria-live="polite"></p><button type="button" class="ch-bouton" data-aj="fermer">Annuler</button><button type="button" class="ch-bouton rouge" data-aj="enregistrer" id="aj-enregistrer">Ajouter</button></footer>
     </div>
   </div>
 
@@ -2031,17 +1919,17 @@
             <tr>
               <th>Type</th>
               <th>Désig.</th>
-              <th>Classe</th>
+              <th>Nuance</th>
               <th>Longueur</th>
               <th style="text-align:center">Qté</th>
-              <th>IDs créés</th>
+              <th>N° des barres</th>
             </tr>
           </thead>
           <tbody id="resume-tbody"></tbody>
         </table>
       </div>
 
-      <p class="resume-hint">📋 Notez ces IDs sur les étiquettes des barres avant de les ranger en stock.</p>
+      <p class="resume-hint">Notez ces numéros sur les barres avant de les ranger en stock.</p>
 
       <div class="modale-footer">
         <button class="btn-modale btn-modale-gris" id="btn-resume-fermer">Fermer</button>
@@ -3108,6 +2996,8 @@
   <script src="../js/calculs-profils.js?v=20261280"></script>
   <script src="../js/calculs-fiche.js?v=20261290"></script>
   <script src="../js/fiche.js?v=20261281"></script>
+  <script src="../js/calculs-ajout.js?v=20261320"></script>
+  <script src="../js/ajout.js?v=20261320"></script>
   <script src="../js/sortir.js?v=20261250"></script>
   <script src="../js/calculs-chantiers.js?v=20261250"></script>
   <script src="../js/chantiers.js?v=20261300"></script>
@@ -3118,7 +3008,7 @@
   <script src="../js/scanner.js?v=20261290"></script>
   <script src="../js/inventaire.js?v=20261300"></script>
   <script src="../js/admin.js?v=20261290"></script>
-  <script src="../js/stock.js?v=20261310"></script>
+  <script src="../js/stock.js?v=20261320"></script>
 
 </body>
 </html>
