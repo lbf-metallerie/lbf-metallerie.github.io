@@ -848,7 +848,7 @@ const Stock = (() => {
       + _famillesAccueil(type).map(([cle, nom]) => puce('famille', cle, nom, familles.has(cle))).join('');
     z.scrollLeft = x;
     const ajout = document.getElementById('stock-ajouter');
-    ajout.setAttribute('aria-label', { profil: 'Ajouter un profilé', tole: 'Ajouter une tôle', consommable: 'Ajouter des consommables' }[type]);
+    ajout.textContent = { profil: '+ Profilé', tole: '+ Tôle', consommable: '+ Consommable' }[type];
   }
 
   /** Remplace le texte et la famille cherchés, puis réaffiche la liste. */

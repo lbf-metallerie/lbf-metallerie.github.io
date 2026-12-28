@@ -11,7 +11,6 @@ const Navigation = (() => {
     stock:    '<path d="M4 7h16M4 12h16M4 17h16M6 4v16M18 4v16"/>',
     preparer: '<path d="M4 20 15 9M13 4l7 7-3 3-7-7z"/>',
     suivi:    '<path d="M4 20V4M4 20h16M8 16v-5M13 16V8M18 16v-8"/>',
-    sortir:   '<path d="M5 12h13M13 6l6 6-6 6"/>',
     profil:   '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/>',
   };
   const ENTREES = [
@@ -25,9 +24,6 @@ const Navigation = (() => {
   const svg = nom => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[nom]}</svg>`;
   const lien = ([cle, nom, href], icone) =>
     `<a href="${href}" data-nav="${cle}">${icone ? svg(cle) : ''}${nom}${cle === 'accueil' ? '<b class="nav-nb" hidden></b>' : ''}</a>`;
-
-  /** Au téléphone seulement : sur ordinateur, « Sortir » est dans la barre du stock. */
-  const sortir = () => `<a href="stock.html#sortir" data-nav="sortir" class="nav-sortir">${svg('sortir')}<span>Sortir</span><b class="nav-panier" hidden></b></a>`;
 
   function _construire() {
     document.getElementById('navigation').outerHTML = `
@@ -46,7 +42,7 @@ const Navigation = (() => {
           </div>
         </div>
       </header>
-      <nav class="nav-bas" aria-label="Menu">${ENTREES.slice(0, 2).map(e => lien(e, true)).join('')}${sortir()}${ENTREES.slice(2).map(e => lien(e, true)).join('')}</nav>`;
+      <nav class="nav-bas" aria-label="Menu">${ENTREES.map(e => lien(e, true)).join('')}</nav>`;
 
     const bouton = document.querySelector('.entete-profil > button');
     const menu = document.getElementById('entete-menu');
@@ -61,10 +57,10 @@ const Navigation = (() => {
     });
   }
 
-  /** Souligne l'entrée courante. Sur ordinateur, sortir fait partie du stock. */
+  /** Souligne l'entrée courante. Sortir fait partie du stock. */
   function activer(cle) {
     document.querySelectorAll('[data-nav]').forEach(a => {
-      if (a.dataset.nav === cle || (cle === 'sortir' && a.matches('.nav-haut [data-nav=stock]'))) a.setAttribute('aria-current', 'page');
+      if (a.dataset.nav === cle || (cle === 'sortir' && a.dataset.nav === 'stock')) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
     document.querySelector('.entete-profil > button').classList.toggle('actif', cle === 'admin');
@@ -86,9 +82,8 @@ const Navigation = (() => {
     const session = Auth.getSession();
     if (!session) return;
     document.querySelector('.entete-profil > button span').textContent = session.nomComplet || '';
-    if (!session.anonyme && !session.droits?.can_edit) document.querySelectorAll('[data-nav=sortir] span').forEach(s => { s.textContent = 'Demander'; });
     if (session.anonyme) document.querySelectorAll('[data-nav=contact]').forEach(a => { a.href = CONTACT; delete a.dataset.nav; });   // sans compte : par mail
-    if (session.anonyme) document.querySelectorAll('[data-nav=accueil],[data-nav=suivi],[data-nav=sortir],[data-nav=mes-demandes]').forEach(a => { a.hidden = true; });
+    if (session.anonyme) document.querySelectorAll('[data-nav=accueil],[data-nav=suivi],[data-nav=mes-demandes]').forEach(a => { a.hidden = true; });
   }
 
   _construire();
