@@ -118,7 +118,8 @@ const AjoutStock = (() => {
     const detail = x => (conso ? [x.nouveau ? 'nouveau' : `${x.qte} en stock`, x.reference, x.categorie] : [x.pml ? `${_nb(x.pml, 2)} kg/m` : '', x.stock ? `${x.stock} en stock` : '']).filter(Boolean).join(' · ');
     const options = choix.map(x => [catalogue.indexOf(x), `<strong>${_e(x.nom)}</strong><small>${_e(detail(x))}</small>`]);
     if (conso && saisie && !A.exacte(catalogue, saisie)) options.push(['nouveau', `<strong>+ Créer « ${_e(saisie)} »</strong><small>nouvel article</small>`]);
-    z.innerHTML = options.map(([v, h], i) => `<button type="button" role="option" id="aj-o-${l.cle}-${i}" tabindex="-1" data-choix="${v}" aria-selected="${i === 0}">${h}</button>`).join('')
+    const aide = conso && !saisie ? '<p>Pas dans la liste ? Tapez son nom, puis « + Créer ».</p>' : '';
+    z.innerHTML = options.map(([v, h], i) => `<button type="button" role="option" id="aj-o-${l.cle}-${i}" tabindex="-1" data-choix="${v}" aria-selected="${i === 0}">${h}</button>`).join('') + aide
       || (champ.value ? '<p>Aucune section trouvée. Essayez « IPE 200 » ou « 100x50 ».</p>' : '');
     _montrer(champ, !!z.innerHTML);
   }
