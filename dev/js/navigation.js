@@ -26,15 +26,15 @@ const Navigation = (() => {
   const lien = ([cle, nom, href], icone) =>
     `<a href="${href}" data-nav="${cle}">${icone ? svg(cle) : ''}${nom}${cle === 'accueil' ? '<b class="nav-nb" hidden></b>' : ''}</a>`;
 
-  const sortir = classe => `<a href="stock.html#sortir" data-nav="sortir" class="${classe}">${svg('sortir')}<span>Sortir</span><b class="nav-panier" hidden></b></a>`;
+  /** Au téléphone seulement : sur ordinateur, « Sortir » est dans la barre du stock. */
+  const sortir = () => `<a href="stock.html#sortir" data-nav="sortir" class="nav-sortir">${svg('sortir')}<span>Sortir</span><b class="nav-panier" hidden></b></a>`;
 
   function _construire() {
     document.getElementById('navigation').outerHTML = `
       <header class="entete">
         <img class="entete-logo" src="../assets/Logo_LBF2.png" alt="Le Bras Frères">
-        <div class="entete-titre">Stock <span>Métallerie</span></div>
+        <div class="entete-titre">Atelier <span>Métallerie</span></div>
         <nav class="nav-haut" aria-label="Menu">${ENTREES.map(e => lien(e)).join('')}</nav>
-        ${sortir('nav-sortir-haut')}
         <div class="entete-profil">
           <button type="button" aria-expanded="false" aria-controls="entete-menu" aria-label="Mon compte">${svg('profil')}<span></span></button>
           <div id="entete-menu" class="entete-menu" hidden>
@@ -46,7 +46,7 @@ const Navigation = (() => {
           </div>
         </div>
       </header>
-      <nav class="nav-bas" aria-label="Menu">${ENTREES.slice(0, 2).map(e => lien(e, true)).join('')}${sortir('nav-sortir')}${ENTREES.slice(2).map(e => lien(e, true)).join('')}</nav>`;
+      <nav class="nav-bas" aria-label="Menu">${ENTREES.slice(0, 2).map(e => lien(e, true)).join('')}${sortir()}${ENTREES.slice(2).map(e => lien(e, true)).join('')}</nav>`;
 
     const bouton = document.querySelector('.entete-profil > button');
     const menu = document.getElementById('entete-menu');
@@ -61,10 +61,10 @@ const Navigation = (() => {
     });
   }
 
-  /** Souligne l'entrée courante. */
+  /** Souligne l'entrée courante. Sur ordinateur, sortir fait partie du stock. */
   function activer(cle) {
     document.querySelectorAll('[data-nav]').forEach(a => {
-      if (a.dataset.nav === cle) a.setAttribute('aria-current', 'page');
+      if (a.dataset.nav === cle || (cle === 'sortir' && a.matches('.nav-haut [data-nav=stock]'))) a.setAttribute('aria-current', 'page');
       else a.removeAttribute('aria-current');
     });
     document.querySelector('.entete-profil > button').classList.toggle('actif', cle === 'admin');
