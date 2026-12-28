@@ -369,6 +369,7 @@ const Stock = (() => {
     _majDatalistChantiers();
     _attacherEvenements();
     _monterSortir();
+    _monterAjoutProfils();
     _monterChantiers();
     _monterSuivi();
     _monterAdmin();
@@ -417,14 +418,6 @@ const Stock = (() => {
   /* ──────────────────────────────────────────────────────────────
      PERSISTANCE LOCALSTORAGE
      ────────────────────────────────────────────────────────────── */
-
-  /**
-   * Génère un nouvel ID pour un profilé (PXXXX)
-   * @returns {string}
-   */
-  function _genererIdBarre() {
-    return CalculsStock.prochainsIds('P', _data.barres.map(b => b.id), 1)[0];
-  }
 
   /**
    * Table Supabase réelle pour un élément ou un ID — les profilés restent
@@ -3572,7 +3565,7 @@ ${sections}
     _syncBoutonsVueToles();
 
     const btnProfil = document.getElementById('btn-ajout-profil');
-    if (btnProfil) btnProfil.addEventListener('click', () => _ouvrirModaleAjoutProfil());
+    if (btnProfil) btnProfil.addEventListener('click', () => AjoutProfils.ouvrir());
 
     ['btn-ajout-tole','btn-ajout-tole-tab'].forEach(id => {
       const el = document.getElementById(id);
@@ -3690,6 +3683,7 @@ ${sections}
   function _initialiserModales() {
     // Fermeture au clic sur le fond
     document.querySelectorAll('.modale-bg').forEach(bg => {
+      if (bg.id === 'm-ajout-profil') return;   // sa saisie demande confirmation
       bg.addEventListener('click', e => {
         if (e.target === bg) _fermerModale(bg.id);
       });
@@ -3702,75 +3696,6 @@ ${sections}
       if (!panel || panel.style.display === 'none') return;
       if (!panel.contains(e.target) && !e.target.closest('.th-filtre-btn')) _fermerFiltrePanel();
     });
-
-    // ── Modale ajout profilé ──────────────────────────────────
-    const mAP = document.getElementById('m-ajout-profil');
-    if (mAP) {
-      // Tabs inventaire / commande
-      mAP.querySelectorAll('.mode-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-          mAP.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
-          tab.classList.add('active');
-          const mode = tab.dataset.mode;
-          mAP.dataset.modeAjout = mode;
-          document.getElementById('ap-panel-inventaire').style.display = mode === 'inventaire' ? '' : 'none';
-          document.getElementById('ap-panel-commande').style.display   = mode === 'commande'   ? '' : 'none';
-        });
-      });
-
-      // Bouton "+ Ajouter une barre" (inventaire) — reprend la section de la dernière ligne
-      const btnAjLigneInv = mAP.querySelector('#ap-inv-ajouter-ligne');
-      if (btnAjLigneInv) btnAjLigneInv.addEventListener('click', () => {
-        const list = mAP.querySelector('#ap-inv-list');
-        const lignesExistantes = list?.querySelectorAll('.inv-ligne');
-        const derniereLigne = lignesExistantes?.length ? lignesExistantes[lignesExistantes.length - 1] : null;
-        _ajouterLigneInventaire(list, derniereLigne);
-      });
-
-      // Délégation sur les lignes inventaire
-      const invList = mAP.querySelector('#ap-inv-list');
-      if (invList) {
-        invList.addEventListener('change', e => {
-          const ligne = e.target.closest('.inv-ligne');
-          if (!ligne) return;
-          if (e.target.classList.contains('inv-type')) _apMajDesigLigneInv(ligne);
-          else if (e.target.classList.contains('inv-desig')) _majPoidsLigneInv(ligne);
-        });
-        invList.addEventListener('input', e => {
-          const ligne = e.target.closest('.inv-ligne');
-          if (!ligne) return;
-          if (e.target.classList.contains('inv-long') || e.target.classList.contains('inv-qte')) _majPoidsLigneInv(ligne);
-        });
-      }
-
-      // Bouton "+ Ajouter une référence" (commande) — reprend la section de la dernière ligne
-      const btnAjLigne = mAP.querySelector('#ap-cmd-ajouter-ligne');
-      if (btnAjLigne) btnAjLigne.addEventListener('click', () => {
-        const list = mAP.querySelector('#ap-cmd-list');
-        const lignesExistantes = list?.querySelectorAll('.inv-ligne');
-        const derniereLigne = lignesExistantes?.length ? lignesExistantes[lignesExistantes.length - 1] : null;
-        _ajouterLigneCommandeCard(list, derniereLigne);
-      });
-
-      // Délégation type/désig/long/qté sur les cartes commande
-      const cmdList = mAP.querySelector('#ap-cmd-list');
-      if (cmdList) {
-        cmdList.addEventListener('change', e => {
-          const ligne = e.target.closest('.inv-ligne');
-          if (!ligne) return;
-          if (e.target.classList.contains('inv-type')) _apMajDesigLigneInv(ligne);
-          else if (e.target.classList.contains('inv-desig')) _majPoidsLigneInv(ligne);
-        });
-        cmdList.addEventListener('input', e => {
-          const ligne = e.target.closest('.inv-ligne');
-          if (!ligne) return;
-          if (e.target.classList.contains('inv-long') || e.target.classList.contains('cmd-qte')) _majPoidsLigneInv(ligne);
-        });
-      }
-
-      const btnSoumettre = mAP.querySelector('.btn-soumettre');
-      if (btnSoumettre) btnSoumettre.addEventListener('click', () => _soumettreAjoutProfil(mAP));
-    }
 
     // ── Modale ajout tôle ─────────────────────────────────────
     const mAT = document.getElementById('m-ajout-tole');
@@ -4027,175 +3952,47 @@ ${sections}
      MODALE AJOUT PROFILÉ
      ────────────────────────────────────────────────────────────── */
 
-  /**
-   * Ouvre la modale d'ajout de profilé et initialise le formulaire
-   */
-  function _ouvrirModaleAjoutProfil() {
-    const m = document.getElementById('m-ajout-profil');
-    if (!m) return;
-
-    // Revenir au mode inventaire
-    m.dataset.modeAjout = 'inventaire';
-    m.querySelectorAll('.mode-tab').forEach(t => t.classList.toggle('active', t.dataset.mode === 'inventaire'));
-    document.getElementById('ap-panel-inventaire').style.display = '';
-    document.getElementById('ap-panel-commande').style.display   = 'none';
-
-    // Réinitialiser le formulaire inventaire
-    _monterSelecteurLieu(m.querySelector('#ap-lieu'));
-    const invList = m.querySelector('#ap-inv-list');
-    if (invList) { invList.innerHTML = ''; _ajouterLigneInventaire(invList); }
-
-    // Réinitialiser le panel commande
-    const refEl = m.querySelector('#ap-cmd-ref');
-    if (refEl) refEl.value = '';
-    _monterPickerFournisseur('ap-cmd-fournisseur-picker', 'ap-cmd-fournisseur');
-    const cmdList = m.querySelector('#ap-cmd-list');
-    if (cmdList) { cmdList.innerHTML = ''; _ajouterLigneCommandeCard(cmdList); }
-
-    // Note de statut
-    _ouvrirModale('m-ajout-profil');
-  }
-
-  /**
-   * Met à jour les désignations selon le type sélectionné (modale ajout/modif)
-   * @param {HTMLElement} m — modale
-   * @param {string} selTypeId — sélecteur CSS du select type
-   * @param {string} selDesigId — sélecteur CSS du select désignation
-   */
-  function _apMajDesig(m, selTypeId = '#ap-type', selDesigId = '#ap-desig') {
-    const selType  = m.querySelector(selTypeId);
-    const selDesig = m.querySelector(selDesigId);
-    if (!selType || !selDesig) return;
-
-    const type = selType.value;
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-
-    if (!type) {
-      const schema = m.querySelector('div[id$="-schema"]');
-      if (schema) schema.style.display = 'none';
-      return;
-    }
-
-    // Chercher les désignations dans sections.json — taille seule (ex: "140", "200")
-    // sections.json stocke desig = "IPE A 140" → on extrait la partie après la série
-    let desigs = [];
-    if (_sections) {
-      _sections.standard.forEach(f => {
-        f.sections.forEach(s => {
-          if (s.serie === type) {
-            // Extraire la taille : supprimer le préfixe série + espace
-            const taille = s.desig.startsWith(type + ' ')
-              ? s.desig.slice(type.length + 1)
-              : s.desig;
-            if (!desigs.includes(taille)) desigs.push(taille);
-          }
-        });
-      });
-    }
-
-    if (!desigs.length) {
-      // Fallback : désignations déjà en stock
-      desigs = [...new Set(
-        _data.barres
-          .filter(b => b.categorie === 'profil' && b.section_type === type)
-          .map(b => b.designation)
-      )].sort((a, b) => parseFloat(a) - parseFloat(b));
-    }
-
-    desigs.forEach(d => {
-      const o = document.createElement('option');
-      o.value = d; o.textContent = d;
-      selDesig.appendChild(o);
+  function _monterAjoutProfils() {
+    if (!Auth.hasRight('can_add')) return;
+    AjoutProfils.monter({
+      familles: () => _sections?.standard || [], barres: () => _data.barres,
+      monterLieu: _monterSelecteurLieu, lireLieu: _lireLieu, monterChantier: _monterPickerChantier, monterFournisseur: _monterPickerFournisseur,
+      prochainsIds: nb => CalculsStock.prochainsIds('P', _data.barres.map(b => b.id), nb),
+      aValider: () => _statutNouvelAjout(Auth.getSession()).statut === 'en_attente',
+      enregistrer: _enregistrerAjoutProfils,
     });
-
-    // Mettre à jour le schéma/poids : désignation vient d'être réinitialisée
-    _apMajSchema(m, selTypeId, selDesigId);
   }
 
-  /**
-   * Affiche le schéma SVG et les dimensions selon type + désignation
-   * @param {HTMLElement} m — modale
-   * @param {string} selTypeId
-   * @param {string} selDesigId
-   */
-  function _apMajSchema(m, selTypeId = '#ap-type', selDesigId = '#ap-desig') {
-    const type  = m.querySelector(selTypeId)?.value;
-    const desig = m.querySelector(selDesigId)?.value;
+  /** Une barre par unité. Réservées : affectées au chantier ; sinon le chantier n'est que leur origine. */
+  async function _enregistrerAjoutProfils(lignes, { fournisseur, bl, reserver }) {
+    const session = Auth.getSession(), operateur = session?.identifiant || null;
+    const crees = await _creerElements(lignes.flatMap(l => {
+      const pml = _getDims(l.type, l.designation)?.pml || _data.barres.find(b => b.section_type === l.type && b.designation === l.designation)?.poids_ml || 0;
+      const affecte = reserver && !!l.chantier;
+      return Array.from({ length: l.nb }, () => ({
+        categorie: 'profil', section_type: l.type, designation: l.designation, longueur_m: l.longueur, poids_ml: pml,
+        poids_barre_kg: pml ? Math.round(l.longueur * pml * 10) / 10 : null, chantier_origine: l.chantier || null, lieu_stockage: l.lieu,
+        disponibilite: affecte ? 'affecte' : 'disponible', chantier_affectation: affecte ? l.chantier : null, classe_acier: l.nuance || null,
+        ref_commande: bl || null, fournisseur: fournisseur || null, ..._statutNouvelAjout(session), date_ajout: _dateAujourdhui(),
+        ajoute_par: operateur || 'inconnu', commentaire: l.commentaire,
+      }));
+    }));
+    await Promise.all(crees.map(b => _enregistrerHistorique(b.id, 'ENTREE', null, b.longueur_m, b.chantier_affectation, operateur, null, [bl, b.commentaire].filter(Boolean).join(' · ') || null, b.lieu_stockage || null)));
 
-    const zoneSchema  = m.querySelector('div[id$="-schema"]');
-    const btnToggle   = m.querySelector('#ap-toggle-schema');
-    if (!zoneSchema || !type || !desig) {
-      if (zoneSchema)  zoneSchema.style.display = 'none';
-      if (btnToggle)   btnToggle.style.display  = 'none';
-      m.dataset.poidsml = '';
-      _apMajPoids(m);
-      return;
-    }
+    _peuplerFiltres();
+    _filtrer();
+    _majBanniereRecents();
 
-    // Afficher le bouton toggle, garder le schéma masqué par défaut
-    zoneSchema.style.display = 'none';
-    if (btnToggle) {
-      btnToggle.style.display = 'block';
-      btnToggle.textContent   = '▶ Voir schéma et caractéristiques';
-    }
-
-    // Libellé
-    const label = zoneSchema.querySelector('[id$="-schema-label"]');
-    if (label) label.textContent = `${type} ${desig}`;
-
-    // Image / SVG — même logique que la fiche section
-    const SERIES_IMAGES = {
-      'IPE': 'IPE.png', 'IPE A': 'IPEA.png', 'IPE O': 'IPEO.png',
-      'IPE 750': 'IPE750.png', 'IPN': 'IPN.png',
-      'HEA': 'HEA.png', 'HEA A': 'HEAA.png', 'HEB': 'HEB.png', 'HEM': 'HEM.png',
-      'UPN': 'UPN.png', 'UPE': 'UPE.png',
-      'L égale': 'Le.png', 'L inégale': 'Li.png',
-      'SHS': 'SHS chaud.png', 'RHS': 'RHS chaud.png', 'CHS': 'CHS chaud.png',
-      'Rond': 'Rond.png', 'Carré': 'Carre.png',
-    };
-    const nomFichier = SERIES_IMAGES[type] || null;
-    const visuel = zoneSchema.querySelector('[id$="-visuel"]');
-
-    if (visuel) {
-      if (nomFichier) {
-        visuel.innerHTML = `<img alt="${type} ${desig}" data-zoom="0"
-          style="max-width:130px;max-height:130px;object-fit:contain;display:block;margin:0 auto;
-                 cursor:zoom-in;border:1px solid var(--gris-clair);border-radius:3px;background:#f7f7f7;"
-          onclick="profilZoomImage(this)">`;
-        const imgEl = visuel.querySelector('img');
-        if (imgEl) {
-          imgEl.onerror = () => {
-            visuel.innerHTML = profilSvgCote({ serie: type }, 130, 130);
-          };
-          imgEl.src = `../assets/profils/${nomFichier}`;
-        }
-      } else {
-        visuel.innerHTML = profilSvgCote({ serie: type }, 130, 130);
-      }
-    }
-
-    // Dimensions
-    const dimsList = zoneSchema.querySelector('[id$="-dims-list"]');
-    if (dimsList) {
-      const dims = _getDims(type, desig);
-      dimsList.innerHTML = dims
-        ? profilDimsTableau(dims)
-        : '<div style="color:#aaa;font-size:12px">Non disponible</div>';
-      m.dataset.poidsml = dims ? dims.pml : '';
-    }
-
-    // Recalcul poids barre
-    _apMajPoids(m);
-
-    // Afficher l'ID généré si c'est la modale d'ajout (pas de modification)
-    const zoneId  = document.getElementById('ap-zone-id');
-    const spanId  = document.getElementById('ap-id-genere');
-    if (zoneId && spanId && m.id === 'm-ajout-profil') {
-      const nouvelId = _genererIdBarre();
-      spanId.textContent    = nouvelId;
-      m.dataset.idPrevu     = nouvelId; // mémorisé pour la soumission
-      zoneId.style.display  = 'block';
-    }
+    let rang = 0;
+    const resume = lignes.map(l => ({ type: l.type, desig: l.designation, classe: l.nuance, longueur: l.longueur, qte: l.nb, ids: crees.slice(rang, rang += l.nb).map(b => b.id) }));
+    const uniques = cle => [...new Set(lignes.map(l => l[cle]).filter(Boolean))], lieux = uniques('lieu'), chantiers = uniques('chantier');
+    const parChantier = reserver && chantiers.length === 1 && lignes.every(l => l.chantier), unLieu = lieux.length === 1 && lignes.every(l => l.lieu);
+    _afficherResumeReception(resume, {
+      titre: `${crees.length} barre${crees.length > 1 ? 's' : ''} ajoutée${crees.length > 1 ? 's' : ''}`,
+      enteteParts: [['Rangement', lieux.join(', ')], [reserver ? 'Réservé à' : 'Chantier d\'origine', chantiers.map(_labelChantier).join(', ')], ['Fournisseur', fournisseur], ['BL', bl]]
+        .filter(([, v]) => v).map(([nom, v]) => `${nom} : <strong>${_e(v)}</strong>`),
+      ...(parChantier ? { filtreChamp: 'chantier', filtreValeur: chantiers[0] } : unLieu ? { filtreChamp: 'lieu', filtreValeur: lieux[0] } : {}),
+    });
   }
 
   /**
@@ -4218,191 +4015,6 @@ ${sections}
       spanPoids.textContent = '—';
       spanPoids.style.color = '#aaa';
     }
-  }
-
-  /**
-   * Soumet le formulaire d'ajout de profilé
-   * @param {HTMLElement} m — modale
-   */
-  async function _soumettreAjoutProfil(m) {
-    if ((m.dataset.modeAjout || 'inventaire') === 'commande') {
-      return _soumettreAjoutCommande(m);
-    }
-
-    const lieu   = _lireLieu(m.querySelector('#ap-lieu'));
-    const lignes = [...m.querySelectorAll('#ap-inv-list .inv-ligne')];
-
-    if (!lignes.length) return _notif('Ajoutez au moins une barre', 'erreur');
-
-    // Valider toutes les lignes avant de persister
-    for (const l of lignes) {
-      const type     = l.querySelector('.inv-type')?.value?.trim();
-      const desig    = l.querySelector('.inv-desig')?.value?.trim();
-      const longueur = parseFloat(l.querySelector('.inv-long')?.value);
-      if (!type)                      return _notif('Type manquant sur une ligne', 'erreur');
-      if (!desig)                     return _notif('Désignation manquante sur une ligne', 'erreur');
-      if (!longueur || longueur <= 0) return _notif('Longueur invalide sur une ligne', 'erreur');
-    }
-
-    const session = Auth.getSession();
-    const resumeLignes = [];
-    const aCreer = [];
-    const fournisseursPris = new Set();
-
-    for (const l of lignes) {
-      const type       = l.querySelector('.inv-type')?.value?.trim();
-      const desig      = l.querySelector('.inv-desig')?.value?.trim();
-      const longueur   = parseFloat(l.querySelector('.inv-long')?.value);
-      const qte         = Math.max(1, parseInt(l.querySelector('.inv-qte')?.value, 10) || 1);
-      const classe      = l.querySelector('.inv-classe')?.value?.trim() || '';
-      const fournisseur = l.querySelector('.inv-fournisseur')?.value?.trim() || null;
-      const origine     = await _resoudreChantierSaisi(l.querySelector('.inv-origine')?.value?.trim()) || null;
-      const refCmd      = l.querySelector('.inv-ref')?.value?.trim() || null;
-      const commentaire = l.querySelector('.inv-commentaire')?.value?.trim() || '';
-      const dims       = _getDims(type, desig);
-      const poidsml    = dims?.pml || 0;
-      const poidsBarre = poidsml > 0 ? Math.round(longueur * poidsml * 10) / 10 : null;
-
-      if (fournisseur) fournisseursPris.add(fournisseur);
-      for (let i = 0; i < qte; i++) {
-        aCreer.push({
-            categorie: 'profil',
-            section_type: type,
-            designation: desig,
-            longueur_m: longueur,
-            poids_ml: poidsml,
-            poids_barre_kg: poidsBarre,
-            chantier_origine: origine,
-            lieu_stockage: lieu,
-            disponibilite: 'disponible',
-            chantier_affectation: null,
-            classe_acier: classe || null,
-            ref_commande: refCmd,
-            fournisseur: fournisseur,
-            ..._statutNouvelAjout(session),
-            date_ajout: _dateAujourdhui(),
-            ajoute_par: session?.identifiant || 'inconnu',
-            commentaire,
-        });
-      }
-      resumeLignes.push({ type, desig, classe, longueur, qte });
-    }
-
-    const crees = await _creerElements(aCreer);
-    for (const b of crees) {
-      await _enregistrerHistorique(b.id, 'ENTREE', null, b.longueur_m, null, session?.identifiant || null, null, b.commentaire || null, b.lieu_stockage || null);
-    }
-    let rang = 0;
-    resumeLignes.forEach(r => { r.ids = crees.slice(rang, rang += r.qte).map(b => b.id); });
-
-    _fermerModale('m-ajout-profil');
-    _peuplerFiltres();
-    _filtrer();
-    _majBanniereRecents();
-
-    const enteteParts = [];
-    if (lieu) enteteParts.push(`Rangement : <strong>${_e(lieu)}</strong>`);
-    if (fournisseursPris.size) enteteParts.push(`Fournisseur : <strong>${_e([...fournisseursPris].join(', '))}</strong>`);
-    _afficherResumeReception(resumeLignes, {
-      titre: 'Ajout en stock enregistré',
-      enteteParts,
-      filtreChamp: 'lieu',
-      filtreValeur: lieu || null,
-    });
-  }
-
-  /**
-   * Soumet le formulaire en mode réception commande :
-   * crée une barre individuelle pour chaque unité de chaque ligne.
-   */
-  async function _soumettreAjoutCommande(m) {
-    const refCmd      = m.querySelector('#ap-cmd-ref')?.value?.trim()         || '';
-    const fournisseur = m.querySelector('#ap-cmd-fournisseur')?.value?.trim() || '';
-
-    const lignes = [...m.querySelectorAll('#ap-cmd-list .inv-ligne')];
-    if (!lignes.length) return _notif('Ajoutez au moins une ligne', 'erreur');
-
-    // Validation globale avant création
-    for (const [i, ligne] of lignes.entries()) {
-      const type  = ligne.querySelector('.inv-type')?.value?.trim();
-      const desig = ligne.querySelector('.inv-desig')?.value?.trim();
-      const lng   = parseFloat(ligne.querySelector('.inv-long')?.value);
-      const qte   = parseInt(ligne.querySelector('.cmd-qte')?.value) || 0;
-      if (!type || !desig) return _notif(`Ligne ${i+1} : type et désignation obligatoires`, 'erreur');
-      if (!lng || lng <= 0) return _notif(`Ligne ${i+1} : longueur invalide`, 'erreur');
-      if (qte < 1)         return _notif(`Ligne ${i+1} : quantité invalide`, 'erreur');
-    }
-
-    const session = Auth.getSession();
-
-    // Résumé par ligne pour affichage post-soumission
-    const resumeLignes = [];
-    const aCreer = [];
-
-    for (const ligne of lignes) {
-      const type     = ligne.querySelector('.inv-type')?.value?.trim();
-      const desig    = ligne.querySelector('.inv-desig')?.value?.trim();
-      const classe   = ligne.querySelector('.cmd-classe')?.value?.trim() || '';
-      const chantier = await _resoudreChantierSaisi(ligne.querySelector('.cmd-chantier')?.value?.trim()) || '';
-      const longueur = parseFloat(ligne.querySelector('.inv-long')?.value);
-      const qte      = parseInt(ligne.querySelector('.cmd-qte')?.value) || 1;
-      const lieu     = _lireLieu(ligne.querySelector('.cmd-lieu')) || '';
-
-      const dims    = _getDims(type, desig);
-      const poidsml = dims?.pml || 0;
-
-      for (let i = 0; i < qte; i++) {
-        const poidsBarre = poidsml > 0 ? Math.round(longueur * poidsml * 10) / 10 : null;
-
-        aCreer.push({
-          categorie: 'profil',
-          section_type: type,
-          designation: desig,
-          longueur_m: longueur,
-          poids_ml: poidsml,
-          poids_barre_kg: poidsBarre,
-          chantier_origine: chantier || null,
-          lieu_stockage: lieu,
-          disponibilite: chantier ? 'affecte' : 'disponible',
-          chantier_affectation: chantier || null,
-          classe_acier: classe || null,
-          ref_commande: refCmd || null,
-          fournisseur: fournisseur || null,
-          ..._statutNouvelAjout(session),
-          date_ajout: _dateAujourdhui(),
-          ajoute_par: session?.identifiant || 'inconnu',
-          commentaire: '',
-        });
-      }
-
-      resumeLignes.push({ type, desig, classe, chantier, longueur, qte });
-    }
-
-    const crees = await _creerElements(aCreer);
-    for (const b of crees) {
-      await _enregistrerHistorique(b.id, 'ENTREE', null, b.longueur_m, b.chantier_affectation, session?.identifiant || null, null, b.ref_commande, b.lieu_stockage || null);
-    }
-    let rang = 0;
-    resumeLignes.forEach(r => { r.ids = crees.slice(rang, rang += r.qte).map(b => b.id); });
-
-    _fermerModale('m-ajout-profil');
-    _peuplerFiltres();
-    _filtrer();
-    _majBanniereRecents();
-
-    // Afficher le résumé interactif
-    const chantiersPris = [...new Set(resumeLignes.map(l => l.chantier).filter(Boolean))];
-    const chantier = chantiersPris.join(', ');
-    const enteteParts = [];
-    if (chantier)    enteteParts.push(`Chantier : <strong>${_e(chantier)}</strong>`);
-    if (refCmd)      enteteParts.push(`Réf. : <strong>${_e(refCmd)}</strong>`);
-    if (fournisseur) enteteParts.push(`Fournisseur : <strong>${_e(fournisseur)}</strong>`);
-    _afficherResumeReception(resumeLignes, {
-      titre: 'Réception enregistrée',
-      enteteParts,
-      filtreChamp: 'chantier',
-      filtreValeur: chantiersPris.length === 1 ? chantiersPris[0] : null,
-    });
   }
 
   /**
@@ -4436,7 +4048,7 @@ ${sections}
         <td><strong>${_e(type)}</strong></td>
         <td>${_e(desig)}</td>
         <td>${classe ? `<span class="badge-classe-acier">${_e(classe)}</span>` : '—'}</td>
-        <td>${longueur.toFixed(2)} m</td>
+        <td>${_fr(longueur, 3)} m</td>
         <td style="text-align:center">${qte}</td>
         <td class="td-ids-resume">${idBadges}</td>
       `;
@@ -4460,308 +4072,6 @@ ${sections}
     }
 
     _ouvrirModale('m-reception-resume');
-  }
-
-  /**
-   * Ajoute une ligne vide dans le tableau de saisie commande.
-   * @param {HTMLTableSectionElement} tbody
-   */
-  function _ajouterLigneCommande(tbody) {
-    if (!tbody) return;
-    const tr = document.createElement('tr');
-    tr.className = 'cmd-ligne';
-
-    // Select type
-    const selType = document.createElement('select');
-    selType.className = 'cmd-type';
-    _remplirSelectType(selType);
-
-    // Select désignation (vide au départ)
-    const selDesig = document.createElement('select');
-    selDesig.className = 'cmd-desig';
-    selDesig.innerHTML = '<option value="">— d\'abord le type —</option>';
-
-    // Select classe acier
-    const selClasse = document.createElement('select');
-    selClasse.className = 'cmd-classe';
-    ['', 'S235', 'S275', 'S355', 'S420', 'S460', 'S690'].forEach(v => {
-      const o = document.createElement('option');
-      o.value = v; o.textContent = v || '—';
-      selClasse.appendChild(o);
-    });
-
-    // Input longueur
-    const inpLong = document.createElement('input');
-    inpLong.type = 'number'; inpLong.className = 'cmd-longueur';
-    inpLong.placeholder = '6.00'; inpLong.step = '0.01'; inpLong.min = '0.01';
-
-    // Input quantité
-    const inpQte = document.createElement('input');
-    inpQte.type = 'number'; inpQte.className = 'cmd-qte';
-    inpQte.value = '1'; inpQte.min = '1'; inpQte.step = '1';
-
-    // Sélecteur lieu en cascade
-    const selLieu = document.createElement('span');
-    selLieu.className = 'cmd-lieu-csc lieu-cascade';
-    _monterSelecteurLieu(selLieu);
-
-    // Bouton suppression
-    const btnDel = document.createElement('button');
-    btnDel.type = 'button'; btnDel.className = 'btn-suppr-ligne'; btnDel.title = 'Supprimer';
-    btnDel.textContent = '✕';
-    btnDel.addEventListener('click', () => {
-      tr.remove();
-      // Toujours garder au moins une ligne
-      if (!tbody.querySelector('.cmd-ligne')) _ajouterLigneCommande(tbody);
-    });
-
-    [selType, selDesig, selClasse, inpLong, inpQte, selLieu, btnDel].forEach(el => {
-      const td = document.createElement('td');
-      td.appendChild(el);
-      tr.appendChild(td);
-    });
-
-    tbody.appendChild(tr);
-  }
-
-  /**
-   * Met à jour le select désignation d'une ligne commande après changement de type.
-   * @param {HTMLTableRowElement} tr
-   */
-  function _apMajDesigLigne(tr) {
-    const type     = tr.querySelector('.cmd-type')?.value;
-    const selDesig = tr.querySelector('.cmd-desig');
-    if (!selDesig) return;
-
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-    if (!type) return;
-
-    let desigs = [];
-    if (_sections?.standard) {
-      _sections.standard.forEach(f => {
-        f.sections.forEach(s => {
-          if (s.serie === type) {
-            const taille = s.desig.startsWith(type + ' ') ? s.desig.slice(type.length + 1) : s.desig;
-            if (!desigs.includes(taille)) desigs.push(taille);
-          }
-        });
-      });
-    }
-    if (!desigs.length) {
-      desigs = [...new Set(_data.barres.filter(b => b.categorie === 'profil' && b.section_type === type).map(b => b.designation))].sort((a, b) => parseFloat(a) - parseFloat(b));
-    }
-    desigs.forEach(d => {
-      const o = document.createElement('option');
-      o.value = d; o.textContent = d;
-      selDesig.appendChild(o);
-    });
-  }
-
-
-  /* ──────────────────────────────────────────────────────────────
-     INVENTAIRE — LIGNE PAR LIGNE
-     ────────────────────────────────────────────────────────────── */
-
-  function _ajouterLigneInventaire(list, modele) {
-    if (!list) return;
-    const ligne = document.createElement('div');
-    ligne.className = 'inv-ligne';
-
-    // ── Ligne 1 : Type | Désig | 🔍 | Longueur | Qté | Poids unitaire | ✕ ──
-    const row1 = document.createElement('div');
-    row1.className = 'inv-row-1';
-
-    const selType = document.createElement('select');
-    selType.className = 'inv-type inv-sel-type inv-ctrl';
-    selType.innerHTML = '<option value="">— Type —</option>';
-    _remplirSelectType(selType);
-
-    const selDesig = document.createElement('select');
-    selDesig.className = 'inv-desig inv-sel-desig inv-ctrl';
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-
-    const btnSchema = document.createElement('button');
-    btnSchema.type = 'button'; btnSchema.className = 'btn-inv-schema';
-    btnSchema.title = 'Voir schéma'; btnSchema.textContent = '🔍';
-    btnSchema.disabled = true;
-
-    const inpLong = document.createElement('input');
-    inpLong.type = 'number'; inpLong.className = 'inv-long inv-inp-long inv-ctrl';
-    inpLong.placeholder = 'Long. (m)'; inpLong.step = '0.1'; inpLong.min = '0.1';
-
-    const inpQte = document.createElement('input');
-    inpQte.type = 'number'; inpQte.className = 'inv-qte inv-ctrl';
-    inpQte.value = '1'; inpQte.min = '1'; inpQte.step = '1'; inpQte.title = 'Nombre de barres identiques';
-
-    const spanPoids = document.createElement('span');
-    spanPoids.className = 'inv-poids-cell';
-
-    const btnDel = document.createElement('button');
-    btnDel.type = 'button'; btnDel.className = 'btn-suppr-ligne'; btnDel.title = 'Supprimer';
-    btnDel.textContent = '✕';
-    btnDel.addEventListener('click', () => {
-      ligne.remove();
-      if (!list.querySelector('.inv-ligne')) _ajouterLigneInventaire(list);
-    });
-
-    [selType, selDesig, btnSchema, inpLong, inpQte, spanPoids, btnDel].forEach(el => row1.appendChild(el));
-
-    // ── Ligne 2 : Classe | Commentaire | Origine | Fournisseur | Réf. BL ──
-    const row2 = document.createElement('div');
-    row2.className = 'inv-row-2';
-
-    const selClasse = document.createElement('select');
-    selClasse.className = 'inv-classe inv-ctrl';
-    ['', 'S235', 'S275', 'S355', 'S420', 'S460', 'S690'].forEach(v => {
-      const o = document.createElement('option');
-      o.value = v; o.textContent = v || '— Classe —';
-      selClasse.appendChild(o);
-    });
-
-    const inpComm = document.createElement('input');
-    inpComm.type = 'text'; inpComm.className = 'inv-commentaire inv-ctrl';
-    inpComm.placeholder = 'Commentaire…';
-
-    const selOrigine = _creerPickerChantierCompact('inv-origine inv-ctrl');
-
-    const selFourn = document.createElement('select');
-    selFourn.className = 'inv-fournisseur inv-ctrl';
-    const fopts = `<option value="">— Fournisseur —</option>` +
-      [..._fournisseurs].sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr', { sensitivity: 'base' }))
-        .map(f => `<option value="${_e(f.nom)}">${_e(f.nom)}</option>`).join('');
-    selFourn.innerHTML = fopts;
-
-    const inpRef = document.createElement('input');
-    inpRef.type = 'text'; inpRef.className = 'inv-ref inv-ctrl';
-    inpRef.placeholder = 'Réf. BL / commande';
-
-    [selClasse, inpComm, selOrigine, selFourn, inpRef].forEach(el => row2.appendChild(el));
-
-    // ── Ligne 3 : N° prévu ──
-    const row3 = document.createElement('div');
-    row3.className = 'inv-row-3';
-
-    const spanId = document.createElement('span');
-    spanId.className = 'inv-id-cell';
-
-    row3.appendChild(spanId);
-
-    ligne.appendChild(row1);
-    ligne.appendChild(row2);
-    ligne.appendChild(row3);
-    list.appendChild(ligne);
-
-    // Reprend la section (type + désignation) de la ligne modèle, si fournie
-    if (modele) {
-      const typeModele  = modele.querySelector('.inv-type')?.value;
-      const desigModele = modele.querySelector('.inv-desig')?.value;
-      if (typeModele) {
-        selType.value = typeModele;
-        _apMajDesigLigneInv(ligne);
-        if (desigModele) {
-          selDesig.value = desigModele;
-          _majPoidsLigneInv(ligne);
-        }
-      }
-    }
-  }
-
-  function _ajouterLigneCommandeCard(list, modele) {
-    if (!list) return;
-    const ligne = document.createElement('div');
-    ligne.className = 'inv-ligne';
-
-    // ── Ligne 1 : Type | Désig | 🔍 | Long (m) | ✕ ──
-    const row1 = document.createElement('div');
-    row1.className = 'inv-row-1';
-
-    const selType = document.createElement('select');
-    selType.className = 'inv-type inv-sel-type inv-ctrl';
-    selType.innerHTML = '<option value="">— Type —</option>';
-    _remplirSelectType(selType);
-
-    const selDesig = document.createElement('select');
-    selDesig.className = 'inv-desig inv-sel-desig inv-ctrl';
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-
-    const btnSchema = document.createElement('button');
-    btnSchema.type = 'button'; btnSchema.className = 'btn-inv-schema';
-    btnSchema.title = 'Voir schéma'; btnSchema.textContent = '🔍';
-    btnSchema.disabled = true;
-
-    const inpLong = document.createElement('input');
-    inpLong.type = 'number'; inpLong.className = 'inv-long inv-inp-long inv-ctrl';
-    inpLong.placeholder = 'Long. (m)'; inpLong.step = '0.1'; inpLong.min = '0.1';
-
-    const inpQte = document.createElement('input');
-    inpQte.type = 'number'; inpQte.className = 'cmd-qte inv-ctrl';
-    inpQte.value = '1'; inpQte.min = '1'; inpQte.step = '1';
-    inpQte.placeholder = 'Qté';
-
-    const spanPoids = document.createElement('span');
-    spanPoids.className = 'inv-poids-cell';
-
-    const btnDel = document.createElement('button');
-    btnDel.type = 'button'; btnDel.className = 'btn-suppr-ligne'; btnDel.title = 'Supprimer';
-    btnDel.textContent = '✕';
-    btnDel.addEventListener('click', () => {
-      ligne.remove();
-      if (!list.querySelector('.inv-ligne')) _ajouterLigneCommandeCard(list);
-    });
-
-    [selType, selDesig, btnSchema, inpLong, inpQte, spanPoids, btnDel].forEach(el => row1.appendChild(el));
-
-    // ── Ligne 2 : Classe acier | Commentaire | Destination ──
-    const row2 = document.createElement('div');
-    row2.className = 'inv-row-2';
-
-    const selClasse = document.createElement('select');
-    selClasse.className = 'cmd-classe inv-ctrl';
-    ['', 'S235', 'S275', 'S355', 'S420', 'S460', 'S690'].forEach(v => {
-      const o = document.createElement('option');
-      o.value = v; o.textContent = v || '— Classe acier —';
-      selClasse.appendChild(o);
-    });
-
-    const inpComm = document.createElement('input');
-    inpComm.type = 'text'; inpComm.className = 'cmd-commentaire inv-ctrl';
-    inpComm.placeholder = 'Commentaire…';
-
-    const selChantier = _creerPickerChantierCompact('cmd-chantier inv-ctrl');
-
-    [selClasse, inpComm, selChantier].forEach(el => row2.appendChild(el));
-
-    // ── Ligne 3 : N° barre | Rangement ──
-    const row3 = document.createElement('div');
-    row3.className = 'inv-row-3';
-
-    const spanId = document.createElement('span');
-    spanId.className = 'inv-id-cell';
-
-    const lieuDiv = document.createElement('div');
-    lieuDiv.className = 'lieu-cascade cmd-lieu';
-    _monterSelecteurLieu(lieuDiv);
-
-    [spanId, lieuDiv].forEach(el => row3.appendChild(el));
-
-    ligne.appendChild(row1);
-    ligne.appendChild(row2);
-    ligne.appendChild(row3);
-    list.appendChild(ligne);
-
-    // Reprend la section (type + désignation) de la ligne modèle, si fournie
-    if (modele) {
-      const typeModele  = modele.querySelector('.inv-type')?.value;
-      const desigModele = modele.querySelector('.inv-desig')?.value;
-      if (typeModele) {
-        selType.value = typeModele;
-        _apMajDesigLigneInv(ligne);
-        if (desigModele) {
-          selDesig.value = desigModele;
-          _majPoidsLigneInv(ligne);
-        }
-      }
-    }
   }
 
   /**
@@ -4795,108 +4105,6 @@ ${sections}
       if (d === valeurCourante) o.selected = true;
       selDesig.appendChild(o);
     });
-  }
-
-  function _apMajDesigLigneInv(ligne) {
-    const type     = ligne.querySelector('.inv-type')?.value;
-    const selDesig = ligne.querySelector('.inv-desig');
-    if (!selDesig) return;
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-    if (!type) { _majPoidsLigneInv(ligne); return; }
-    let desigs = [];
-    if (_sections?.standard) {
-      _sections.standard.forEach(f => {
-        f.sections.forEach(s => {
-          if (s.serie === type) {
-            const t = s.desig.startsWith(type + ' ') ? s.desig.slice(type.length + 1) : s.desig;
-            if (!desigs.includes(t)) desigs.push(t);
-          }
-        });
-      });
-    }
-    if (!desigs.length) {
-      desigs = [...new Set(
-        _data.barres.filter(b => b.categorie === 'profil' && b.section_type === type).map(b => b.designation)
-      )].sort((a, b) => parseFloat(a) - parseFloat(b));
-    }
-    desigs.forEach(d => { const o = document.createElement('option'); o.value = d; o.textContent = d; selDesig.appendChild(o); });
-    _majPoidsLigneInv(ligne);
-  }
-
-  function _majPoidsLigneInv(ligne) {
-    const type      = ligne.querySelector('.inv-type')?.value;
-    const desig     = ligne.querySelector('.inv-desig')?.value;
-    const long      = parseFloat(ligne.querySelector('.inv-long')?.value);
-    const spanPoids = ligne.querySelector('.inv-poids-cell');
-    const spanId    = ligne.querySelector('.inv-id-cell');
-    const btnSchema = ligne.querySelector('.btn-inv-schema');
-
-    if (btnSchema) {
-      btnSchema.disabled = !(type && desig);
-      if (type && desig) btnSchema.onclick = () => Stock.ouvrirFicheSection(type, desig);
-    }
-
-    // Poids (dans ligne 3)
-    if (spanPoids) {
-      const pml = _getDims(type, desig)?.pml || 0;
-      if (pml > 0 && !isNaN(long) && long > 0) {
-        spanPoids.textContent = (long * pml).toFixed(1) + ' kg';
-        spanPoids.style.color = 'var(--vert)';
-      } else {
-        spanPoids.textContent = '';
-        spanPoids.style.color = '#777';
-      }
-    }
-
-    // ID(s) — généré(s) dès que Type + Désig + Long sont remplis, mémorisé sur la carte
-    if (spanId) {
-      const pret = type && desig && !isNaN(long) && long > 0;
-      const qte  = Math.max(1, parseInt(ligne.querySelector('.inv-qte, .cmd-qte')?.value, 10) || 1);
-      if (pret) {
-        if (!ligne.dataset.idPrevu) {
-          const list = ligne.closest('.inv-barres-list');
-          const autresLignes = list
-            ? [...list.querySelectorAll('.inv-ligne')].filter(l => l !== ligne)
-            : [];
-          // Réserve la plage complète (base + qté-1) de chaque autre ligne déjà numérotée
-          const finsReservees = autresLignes
-            .filter(l => l.dataset.idPrevu)
-            .map(l => {
-              const base = parseInt(l.dataset.idPrevu.slice(1).split('-')[0], 10);
-              const q    = Math.max(1, parseInt(l.querySelector('.inv-qte, .cmd-qte')?.value, 10) || 1);
-              return isNaN(base) ? 0 : base + q - 1;
-            });
-          const numsExist = _data.barres
-            .filter(b => b.id && /^P\d/.test(b.id))
-            .map(b => parseInt(b.id.slice(1).split('-')[0], 10))
-            .filter(n => !isNaN(n));
-          const max = Math.max(0, ...numsExist, ...finsReservees);
-          ligne.dataset.idPrevu = `P${String(max + 1).padStart(4, '0')}`;
-        }
-        const base = parseInt(ligne.dataset.idPrevu.slice(1), 10);
-        if (qte > 1) {
-          const dernier = `P${String(base + qte - 1).padStart(4, '0')}`;
-          spanId.innerHTML = `<span class="inv-id-chip">${ligne.dataset.idPrevu} → ${dernier}</span>`;
-          spanId.title = Array.from({ length: qte }, (_, i) => `P${String(base + i).padStart(4, '0')}`).join(', ');
-        } else {
-          spanId.innerHTML = `<span class="inv-id-chip">${ligne.dataset.idPrevu}</span>`;
-          spanId.title = '';
-        }
-      } else {
-        delete ligne.dataset.idPrevu;
-        spanId.innerHTML = '';
-        spanId.title = '';
-      }
-    }
-  }
-
-  function _majSchemaBtn(ligne) {
-    const type  = ligne.querySelector('.inv-type')?.value;
-    const desig = ligne.querySelector('.inv-desig')?.value;
-    const btn   = ligne.querySelector('.btn-inv-schema');
-    if (!btn) return;
-    btn.disabled = !(type && desig);
-    if (type && desig) btn.onclick = () => Stock.ouvrirFicheSection(type, desig);
   }
 
   /* ──────────────────────────────────────────────────────────────
@@ -7139,23 +6347,6 @@ ${sections}
     sel.innerHTML = opts.join('');
   }
 
-  let _pickerIdSeq = 0;
-
-  /**
-   * Variante compacte de _monterPickerChantier utilisable dans une ligne générée
-   * dynamiquement (ajout profilé / réception) : retourne le wrap div, et ajoute les
-   * classes fournies au <select> interne pour rester lisible par le code de lecture
-   * de la ligne (ex. .inv-origine, .cmd-chantier).
-   */
-  function _creerPickerChantierCompact(classesSelect) {
-    const wrap = document.createElement('div');
-    wrap.className = 'inv-picker-chantier';
-    const selectId = `picker-chantier-${_pickerIdSeq++}`;
-    _monterPickerChantier(wrap, selectId, '');
-    const sel = wrap.querySelector('select');
-    if (sel) sel.classList.add(...classesSelect.split(' '));
-    return wrap;
-  }
 
   function _monterPickerChantier(wrapId, selectId, valeurCourante = '') {
     const wrap = typeof wrapId === 'string' ? document.getElementById(wrapId) : wrapId;
@@ -9859,7 +9050,7 @@ ${sections}
       change: _majMessages, recharger: _relireStock,
       ajouter(type, lieu) {
         if (type === 'tole') { _ouvrirModaleAjoutTole(); _monterSelecteurLieu(document.getElementById('at-lieu'), lieu); }
-        else { _ouvrirModaleAjoutProfil(); _monterSelecteurLieu(document.getElementById('ap-lieu'), lieu); }
+        else AjoutProfils.ouvrir(lieu);
       },
     });
   }
