@@ -1,5 +1,5 @@
 /**
- * stock.js — Module Stock Métallerie Le Bras Frères
+ * stock.js — Module Atelier Métallerie Le Bras Frères
  * Conv. 5 — Formulaires, modales et persistance localStorage
  *
  * SOMMAIRE (Ctrl+G pour aller à la ligne)
@@ -49,9 +49,6 @@
  *             btn-ajout-profil, btn-ajout-tole, btn-ajout-tole-tab
  *             btn-reset-profils, btn-reset-toles
  *
- * Persistance : localStorage, clé 'lbf_stock_modifs'
- *   Structure identique à stock.json pour migration SharePoint (Conv. 7)
- *   Les modifications locales priment sur stock.json
  */
 
 'use strict';
@@ -85,7 +82,7 @@ const Stock = (() => {
     { key: 'designation', label: 'Désignation',     tri: 'designation', defaut: true  },
     { key: 'longueur',    label: 'Longueur (m)',    tri: 'longueur',    defaut: true  },
     { key: 'poids',       label: 'Poids (kg)',      tri: 'poids',       defaut: true  },
-    { key: 'classe',      label: 'Classe',          tri: null,          defaut: true  },
+    { key: 'classe',      label: 'Nuance',          tri: null,          defaut: true  },
     { key: 'dispo',       label: 'Statut',          tri: 'dispo',       defaut: true  },
     { key: 'date',        label: 'Dernière modif.', tri: 'date',        defaut: true  },
     { key: 'chantier',    label: 'Chantier',        tri: 'chantier',    defaut: true  },
@@ -98,7 +95,7 @@ const Stock = (() => {
   ];
 
   /** Colonnes visibles en mode "Essentiel" */
-  const COLS_ESSENTIELLES = new Set(['id','type','designation','longueur','dispo','chantier','lieu']);
+  const COLS_ESSENTIELLES = new Set(['id','type','designation','longueur','poids','classe','dispo','chantier','lieu']);
 
   /** Colonnes éditables inline dans le tableau profilés */
   const COLS_EDITABLES_PROFIL = new Set(['longueur', 'lieu', 'dispo', 'chantier', 'commentaire']);
@@ -110,7 +107,7 @@ const Stock = (() => {
   const COLS_TOLES = [
     { key: 'id',         label: 'ID',             tri: 'id',         defaut: true  },
     { key: 'type',       label: 'Type',           tri: 'type',       defaut: true  },
-    { key: 'classe',     label: 'Classe acier',   tri: null,         defaut: false },
+    { key: 'classe',     label: 'Nuance',         tri: null,         defaut: false },
     { key: 'epaisseur',  label: 'Épaisseur (mm)', tri: 'epaisseur',  defaut: true  },
     { key: 'dimensions', label: 'Dimensions',     tri: 'dimensions', defaut: true  },
     { key: 'surf_unit',  label: 'Surface unit.',  tri: 'surf_unit',  defaut: true  },
@@ -125,7 +122,7 @@ const Stock = (() => {
     { key: 'commentaire',label: 'Commentaire',    tri: null,         defaut: false },
   ];
 
-  const COLS_ESSENTIELLES_TOLES = new Set(['id','type','epaisseur','dimensions','surf_unit','quantite','surf_tot','lieu','chantier','dispo']);
+  const COLS_ESSENTIELLES_TOLES = new Set(['id','type','epaisseur','classe','dimensions','quantite','surf_tot','poids','lieu','chantier','dispo']);
 
   const CLE_VUE_TOLES  = 'lbf-stock-vue-toles';
   const CLE_COLS_TOLES = 'lbf-stock-cols-toles';
@@ -211,11 +208,18 @@ const Stock = (() => {
      ÉTAT INTERNE
      ────────────────────────────────────────────────────────────── */
 
-  let _data      = null;        // données fusionnées (stock.json + localStorage)
+  // Colonnes lisibles sans compte : tout sauf les adresses des opérateurs (droits identiques en base)
+  const _COLS_VISITEUR = 'id,categorie,longueur_mm,largeur_mm,epaisseur_mm,quantite,poids_unitaire_kg,poids_total_kg,' +
+    'type_tole,is_chute,seuil_surface_m2,seuil_min,classe_acier,ref_commande,fournisseur,chantier_origine,' +
+    'chantier_affectation,lieu_stockage,disponibilite,statut,motif_refus,commentaire,code_barre,date_ajout,date_validation,date_modif';
+  const COLONNES_VISITEUR = {
+    stock:       _COLS_VISITEUR + ',section_type,designation,longueur_m,poids_ml,poids_barre_kg',
+    stock_toles: _COLS_VISITEUR,
+  };
+
+  let _data      = null;        // { barres, compteur }
   let _sections  = null;        // données de sections.json (pour les modales)
-  let _sectionActive = 'stock';  // 'stock' | 'admin'
-  let _ongletAdmin   = 'stockage';
-  let _onglet        = 'synthese';
+  let _onglet        = 'accueil';
   let _estVisiteurAnonyme = false; // visiteur "Consulter sans connexion" — accès très restreint
   let _synTab          = 'profils';
   let _synProfilsTous  = false;
@@ -224,18 +228,16 @@ const Stock = (() => {
   let _synSortiesFin   = null;   // 'YYYY-MM-DD' — borne haute (incluse)
   let _synSortiesCache = null;   // Array|null — lignes historique SORTIE chargées pour la période
   let _synSortiesChargement = false;
-  let _bilanChantier   = '';
-  let _bilanSort       = { col: 'chantier', dir: 'asc' };
-  let _bilanFiltreSet  = new Set(); // empty = tous visibles
-  let _bilanNiveau     = 'desig'; // 'type' | 'desig' | 'barre'
   let _archivesTab    = 'profils';  // sous-onglet de l'onglet Archivées
   let _selectionIds   = new Set();  // IDs sélectionnés pour actions groupées
   let _recentsVuLe    = (() => {    // timestamp de dernière consultation des Récents
     try { return parseInt(localStorage.getItem('lbf_recents_vu_le') || '0', 10); } catch { return 0; }
   })();
   let _racks     = [];  // { id, nom, nb_allees, nb_etages } depuis Supabase
+  let _debits    = [];  // débits de barres (id, nom, chantier, etat, dates), pour le rappel des réservations
   let _lieux     = [...LIEUX_DEFAUT]; // calculés depuis _racks
   let _chantiers    = [];  // { id, nom, numero_affaire, ville } depuis Supabase
+  let _chantiersTermines = [];  // gardés pour leur bilan, absents des listes de choix
   let _fournisseurs = [];  // { id, nom } depuis Supabase
   let _consommables    = [];  // { id, categorie, reference, description, qte, seuil_alerte } depuis Supabase
   let _consoFiltreCat  = '';  // catégorie active du filtre ('' = toutes)
@@ -247,7 +249,8 @@ const Stock = (() => {
   let _demandCompteur = 0;      // compteur max des IDs DEM-XXXX connus (Supabase + localStorage)
   let _planImg   = null;        // image plan (base64), chargée au démarrage depuis Supabase
   let _planPos   = {};          // positions racks sur le plan {rackId:{x,y}}, chargées au démarrage
-  let _filtreEnAttente = false; // true quand l'admin clique l'alerte pour voir les en_attente
+  let _filtreAjouts = null;      // { onglet, ids } — « Voir dans le stock » après un ajout
+  let _filtreZone = null;        // { nom, allee } — zone ouverte par QR code
   const _filtresP = { type: new Set(), desig: new Set(), chantier: new Set(), lieu: new Set(), dispo: new Set(), classe: new Set(), origine: new Set(), fournisseur: new Set() };
   const _filtresT = { type: new Set(), classe: new Set(), epaisseur: new Set(), chantier: new Set(), lieu: new Set(), dispo: new Set() };
   let _filtreActif = null; // { fid, btn } — panneau filtre multi-valeurs actuellement ouvert
@@ -302,9 +305,7 @@ const Stock = (() => {
     _estVisiteurAnonyme = session?.anonyme === true;
     if (!_estVisiteurAnonyme) return;
 
-    ['synthese', 'plan'].forEach(onglet => {
-      document.querySelector(`.sous-onglet[data-onglet="${onglet}"]`)?.style.setProperty('display', 'none');
-    });
+    document.querySelector('.sous-onglet[data-onglet="plan"]')?.style.setProperty('display', 'none');
     document.getElementById('stock-alerte-mes-demandes')?.style.setProperty('display', 'none');
   }
 
@@ -313,90 +314,49 @@ const Stock = (() => {
    */
   async function init() {
     await Auth.ready();
+    _memoriserScan();
     Auth.requireAuth();
     Auth.afficherInfosSession('#header-user', '#header-badge');
     Auth.appliquerDroitsDOM();
     _restreindreVisiteurAnonyme();
-    await _chargerSeuils();
 
     try {
-      // Chargement stock depuis Supabase
-      let barres = [];
-      try {
-        const [profils, toles] = await Promise.all([
-          window.SB.lire('stock'),
-          window.SB.lire('stock_toles'),
-        ]);
-        barres = [...profils, ...toles];
-      } catch(e) {
-        console.warn('[Stock] Supabase indisponible, fallback JSON :', e);
-        const rep = await fetch('../data/stock.json');
-        if (!rep.ok) throw new Error(`HTTP ${rep.status}`);
-        const json = await rep.json();
-        barres = json.barres || [];
-      }
+      // Tout est demandé en même temps ; seul le stock est indispensable
+      const lire = (t, options, defaut = []) => window.SB.lire(t, options).catch(e => { console.warn(`[Stock] ${t} :`, e); return defaut; });
+      const [profils, toles, sectionsJson, sections, demandes, racks, chantiers, fournisseurs, consommables, mouvements, debits] = await Promise.all([
+        ...['stock', 'stock_toles'].map(t => window.SB.lire(t, _estVisiteurAnonyme ? { colonnes: COLONNES_VISITEUR[t] } : {})),
+        fetch('../data/sections.json').then(r => r.ok ? r.json() : null).catch(() => null),
+        lire('sections', { order: 'sort_order' }, null),
+        lire('demandes'),
+        lire('racks', { order: 'created_at' }),
+        lire('chantiers', { order: 'nom' }, null),
+        lire('fournisseurs', { order: 'nom' }),
+        lire('consommables', { order: 'description' }),
+        lire('consommables_mouvements', { order: 'date_mouvement' }),
+        Auth.hasRight('can_edit') ? lire('debits', { colonnes: 'id,nom,chantier,etat,reserve_le,rappel_le,reservations' }) : [],
+        _chargerSeuils(),
+      ]);
+      const compteur = lignes => Math.max(0, ...lignes.map(x => parseInt((x.id || '').replace(/[^0-9]/g, ''), 10)).filter(n => !isNaN(n)));
+      const barres = [...profils, ...toles];
+      _data = { barres, compteur: compteur(barres) };
 
-      // Calculer le compteur depuis les IDs existants
-      const nums = barres.map(b => parseInt((b.id||'').replace(/[^0-9]/g,''),10)).filter(n=>!isNaN(n));
-      const compteur = nums.length ? Math.max(...nums) : 0;
-      _data = { barres, compteur };
+      // Sections : la base complétée par sections.json
+      if (sections) {
+        _sections = _sectionsFromRows(sections);
+        sectionsJson?.standard.forEach(fam => { if (!_sections.standard.find(f => f.famille === fam.famille)) _sections.standard.push(fam); });
+      } else _sections = sectionsJson || { standard: [], custom: [] };
 
-      // Charger les sections — sections.json toujours en base, Supabase complète
-      let sectionsJson = null;
-      try {
-        const repSec = await fetch('../data/sections.json');
-        if (repSec.ok) sectionsJson = await repSec.json();
-      } catch(e2) { /* ignoré */ }
-
-      try {
-        const rows = await window.SB.lire('sections', { order: 'sort_order' });
-        _sections = _sectionsFromRows(rows);
-        // Ajouter les familles absentes de Supabase depuis sections.json
-        if (sectionsJson) {
-          sectionsJson.standard.forEach(famJson => {
-            if (!_sections.standard.find(f => f.famille === famJson.famille)) {
-              _sections.standard.push(famJson);
-            }
-          });
-        }
-      } catch(e) {
-        _sections = sectionsJson || { standard: [], custom: [] };
-      }
-
-      // Charger les demandes depuis Supabase (toutes, pour calculer le compteur max)
-      try {
-        const demandes = await window.SB.lire('demandes');
-        const nums = demandes.map(d => parseInt((d.id||'').replace(/[^0-9]/g,''), 10)).filter(n => !isNaN(n));
-        _demandCompteur = nums.length ? Math.max(...nums) : 0;
-        _demandesToutes = demandes;
-        _demandes = demandes.filter(d => d.statut === 'en_attente');
-      } catch(e) {
-        console.warn('[Stock] Demandes inaccessibles :', e);
-      }
-
-      // Charger les référentiels administrables
-      try {
-        const rows = await window.SB.lire('racks', { order: 'created_at' });
-        _racks = rows.filter(r => r.actif);
-        if (_racks.length) _lieux = _majLieux();
-      } catch(e) { /* garde LIEUX_DEFAUT */ }
-      try {
-        const rows = await window.SB.lire('chantiers', { order: 'nom' });
-        _chantiers = rows.filter(c => c.actif);
-      } catch(e) {}
-      try {
-        const rows = await window.SB.lire('fournisseurs', { order: 'nom' });
-        _fournisseurs = rows.filter(f => f.actif);
-      } catch(e) {}
-      try {
-        _consommables = await window.SB.lire('consommables', { order: 'description' });
-      } catch(e) { _consommables = []; }
-      try {
-        _consoMouvements = await window.SB.lire('consommables_mouvements', { order: 'date_mouvement' });
-      } catch(e) { _consoMouvements = []; }
-
-      // Charger les données du plan (positions + image) depuis Supabase
-      await _chargerDonnesPlan();
+      _demandCompteur = compteur(demandes);
+      _demandesToutes = demandes;
+      _demandes = demandes.filter(d => d.statut === 'en_attente');
+      _racks = racks.filter(r => r.actif);
+      if (_racks.length) _lieux = _majLieux();
+      if (chantiers) _rangerChantiers(chantiers);
+      _fournisseurs = fournisseurs.filter(f => f.actif);
+      _consommables = consommables;
+      _consoMouvements = mouvements;
+      _debits = debits;
+      _chargerDonnesPlan();   // image lourde : l'écran n'attend pas
 
     } catch (err) {
       _erreurChargement(err.message);
@@ -409,10 +369,21 @@ const Stock = (() => {
     _majBannieresDemandes();
     _majDatalistChantiers();
     _attacherEvenements();
+    _monterSortir();
+    _monterAjout();
+    _monterChantiers();
+    _monterSuivi();
+    _monterAdmin();
+    _monterMessages();
+    _monterInventaire();
     _initialiserModales();
     _initStickyTop();
 
-    if (_estVisiteurAnonyme) _basculerOnglet('profils');
+    const demande = window.location.hash.slice(1);
+    if (demande) history.replaceState(null, '', window.location.pathname + window.location.search);
+    _naviguer(demande || 'accueil');
+    _ouvrirZoneScannee();
+    _ouvrirProfilDemande();
 
     // Rafraîchissement automatique (demandes + ajouts en attente) pour les admins
     if (Auth.hasRight('can_validate')) {
@@ -423,6 +394,7 @@ const Stock = (() => {
             window.SB.lire('stock'),
             window.SB.lire('stock_toles'),
           ]);
+          Messages.charger().then(change => { if (change) _majMessages(); });
           const barres = [...profils, ...toles];
           const nouvellesDemandes = demandes.filter(d => d.statut === 'en_attente');
           const avantDemandes = _demandes.length;
@@ -447,14 +419,6 @@ const Stock = (() => {
   /* ──────────────────────────────────────────────────────────────
      PERSISTANCE LOCALSTORAGE
      ────────────────────────────────────────────────────────────── */
-
-  /**
-   * Génère un nouvel ID pour un profilé (PXXXX)
-   * @returns {string}
-   */
-  function _genererIdBarre() {
-    return CalculsStock.prochainsIds('P', _data.barres.map(b => b.id), 1)[0];
-  }
 
   /**
    * Table Supabase réelle pour un élément ou un ID — les profilés restent
@@ -532,8 +496,10 @@ const Stock = (() => {
      VISIBILITÉ DES COLONNES
      ────────────────────────────────────────────────────────────── */
 
+  const _VUE_DEFAUT = window.innerWidth >= 1400 ? 'complet' : 'essentiel';
+
   function _getModeVue() {
-    try { return localStorage.getItem(CLE_VUE_PROFILS) || 'essentiel'; } catch(e) { return 'essentiel'; }
+    try { return localStorage.getItem(CLE_VUE_PROFILS) || _VUE_DEFAUT; } catch(e) { return 'essentiel'; }
   }
 
   function _setModeVue(mode) {
@@ -541,7 +507,7 @@ const Stock = (() => {
   }
 
   function _getModeVueToles() {
-    try { return localStorage.getItem(CLE_VUE_TOLES) || 'essentiel'; } catch(e) { return 'essentiel'; }
+    try { return localStorage.getItem(CLE_VUE_TOLES) || _VUE_DEFAUT; } catch(e) { return 'essentiel'; }
   }
   function _setModeVueToles(mode) {
     try { localStorage.setItem(CLE_VUE_TOLES, mode); } catch(e) {}
@@ -598,7 +564,10 @@ const Stock = (() => {
 
   function _filtrer() {
     if (!_data) return;
+    if (_onglet === 'accueil')  { _rendreAccueil(); return; }
     if (_onglet === 'synthese') { _rendreSynthese(); return; }
+    if (_onglet === 'sortir') { Sortir.rendre(); return; }
+    if (_onglet === 'consommables' || _onglet === 'plan') { _majBarreTel(); return; }
 
     // Récupérer le profil courant pour masquer les éléments refusés
     const session = window.Auth ? window.Auth.getSession() : null;
@@ -614,9 +583,12 @@ const Stock = (() => {
       source = _data.barres.filter(b => {
         if (b.statut === 'archivee') return false;
         if (!voirRefus && b.statut === 'refuse') return false;
+        if (_filtreAjouts && !_filtreAjouts.ids.has(b.id)) return false;
+        if (_filtreZone && !CalculsStock.dansZone(b.lieu_stockage, _filtreZone.nom, _filtreZone.allee)) return false;
         return _onglet === 'profils' ? b.categorie === 'profil' : b.categorie === 'tole';
       });
     }
+    _majBandeauZone();
 
     let resultats;
     if (_onglet === 'profils') {
@@ -629,6 +601,12 @@ const Stock = (() => {
 
     if (_tri.col) {
       resultats = _trier(resultats);
+    } else if (_onglet === 'archivees') {
+      resultats = [...resultats].sort((a, b) => (Date.parse(CalculsFiche.dateSortie(b)) || 0) - (Date.parse(CalculsFiche.dateSortie(a)) || 0));
+    } else if (_filtreZone) {
+      const nom = b => `${b.section_type || ''} ${b.designation || ''}`;
+      resultats = [...resultats].sort((a, b) => CalculsStock.comparerEmplacements(a.lieu_stockage, b.lieu_stockage)
+        || nom(a).localeCompare(nom(b), 'fr', { numeric: true }) || (a.epaisseur_mm || 0) - (b.epaisseur_mm || 0));
     } else if (_onglet === 'toles') {
       // Tri par défaut : épaisseur croissante puis type
       resultats = [...resultats].sort((a, b) => {
@@ -639,20 +617,821 @@ const Stock = (() => {
     }
 
     _rendrTableau(resultats);
+    _majBarreTel();
     _majCompteur(resultats.length, source.length);
     _majAlerteSeuil();
 
     if (_onglet === 'archivees') _peuplerDesignationsArchivees(_val('a-type'));
   }
 
+  /* ── Zone ouverte par QR code (stock.html?zone=<id>&allee=C) ─────── */
+
+  /** Garde la zone scannée pendant un éventuel passage par la page de connexion. */
+  function _memoriserScan() {
+    const p = new URLSearchParams(window.location.search);
+    if (!p.get('zone')) return;
+    try { sessionStorage.setItem('lbf_zone_scannee', JSON.stringify({ id: p.get('zone'), allee: p.get('allee') || '' })); } catch {}
+  }
+
+  function _ouvrirZoneScannee() {
+    let scan = null;
+    try {
+      scan = JSON.parse(sessionStorage.getItem('lbf_zone_scannee'));
+      sessionStorage.removeItem('lbf_zone_scannee');
+    } catch {}
+    if (!scan) return;
+    const zone = _racks.find(r => r.id === scan.id);
+    if (!zone) return _notif('Cette zone de stockage n\'existe plus — étiquette à remplacer', 'alerte');
+    _ouvrirZone(zone, scan.allee);
+  }
+
+  /** Lien depuis la bibliothèque : ?type=IPE&desig=160 (plusieurs désignations possibles). */
+  /* ── Écran « Sortir » (js/sortir.js) ─────────────────────────────── */
+
+  function _monterSortir() {
+    if (_estVisiteurAnonyme) return;
+    Sortir.monter({
+      barres: () => _data.barres, consommables: () => _consommables, nom: _nomGroupe, notif: _notif,
+      chantiers: () => _chantiers,
+      async creerChantier(c) {
+        _refuserTermine(c.nom);
+        await window.SB.inserer('chantiers', { ...c, actif: true });
+        _rangerChantiers(await window.SB.lire('chantiers', { order: 'nom' }));
+        _majDatalistChantiers();
+      },
+      chantier: nom => _labelChantier(nom) || nom,
+      demandee: id => _demandes.some(d => d.id_barre === id),
+      debitDe: id => _debits.find(d => d.etat === 'reserve' && (d.reservations || []).some(x => x.id === id))?.nom || '',
+      affecter: _affecterElement,
+      voirChantier(nom) { _synTab = 'chantiers'; Chantiers.ouvrir(nom); _basculerOnglet('synthese'); },
+      demander: (id, chantier, commentaire) => _creerDemande(id, chantier, commentaire, _identiteCompte()),
+      async sortir(chantier, lignes) {
+        const { lignes: stock, consommables } = await window.SB.rpc('sortir_panier', { p_chantier: chantier, p_lignes: lignes });
+        _integrerLignes(stock);
+        _integrerMouvements(consommables);
+        _synSortiesCache = null;
+        _peuplerFiltres();
+        _majBanniereRecents();
+        _majAlerteSeuil();
+      },
+    });
+  }
+
+  /* ── Suivi → Chantiers (js/chantiers.js) ─────────────────────────── */
+
+  function _ouvrirSortie(chantier, ids, mode) {
+    Sortir.pour(chantier, ids, mode);
+    _basculerOnglet('sortir', true);
+  }
+
+  function _monterChantiers() {
+    if (!Auth.hasRight('can_edit')) return;
+    _synTab = 'chantiers';
+    Chantiers.monter({
+      donnees: () => ({ barres: _data.barres, debits: _debits, demandes: _demandes, mouvements: _consoMouvements, consommables: _consommables }),
+      chantiers: () => _chantiers, termines: () => _chantiersTermines, nom: _nomGroupe,
+      kg: b => b.categorie === 'profil' ? _poidsEffectifProfil(b) : b.poids_total_kg || 0,
+      fiche: id => _parId(id)?.categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id),
+      imprimer: _imprimerBilanChantiers,
+      sortir: (nom, ids) => _ouvrirSortie(nom, ids),
+      affecter: nom => _ouvrirSortie(nom, [], 'affecter'),
+    });
+  }
+
+  /** Réserve une barre ou une tôle libre pour un chantier. Refusé si elle a été prise entre-temps. */
+  async function _affecterElement(id, chantier) {
+    const b = _parId(id), operateur = Auth.getSession()?.identifiant || 'inconnu';
+    const { data, error } = await window.SB.client.from(_tableStock(b))
+      .update({ disponibilite: 'affecte', chantier_affectation: chantier, date_modif: _dateAujourdhui(), modifie_par: operateur })
+      .eq('id', id).eq('statut', 'valide').eq('disponibilite', 'disponible').select();
+    if (error) throw error;
+    if (!data.length) throw new Error(`${id} n'est plus disponible.`);
+    _integrerLignes(data);
+    await _enregistrerHistorique(id, 'AFFECTATION', b.longueur_m, b.longueur_m, chantier, operateur, operateur, null, b.lieu_stockage || null,
+      _diffChamps([['Chantier affect.', '', _labelChantier(chantier) || chantier]]) || null);
+    _majBanniereRecents();
+  }
+
+  /* ── Menu commun (js/navigation.js) ──────────────────────────────── */
+
+  const _entree = onglet => ({ accueil: 'accueil', synthese: 'suivi', sortir: 'sortir' })[onglet] || 'stock';
+
+  function _naviguer(entree) {
+    if (entree === 'admin' && Auth.hasRight('can_validate')) return _activerSectionAdmin();
+    if (entree === 'contact' && !_estVisiteurAnonyme) return _activerSection('contact', () => Messages.afficher());
+    _activerSectionStock();
+    if (entree === 'sortir' && !_estVisiteurAnonyme) return _basculerOnglet('sortir');
+    if (_estVisiteurAnonyme || entree === 'stock') return _basculerOnglet(_ongletStock);
+    _basculerOnglet(entree === 'suivi' ? 'synthese' : 'accueil');
+    if (entree === 'mes-demandes') _ouvrirMesDemandes();
+  }
+
+  function _attacherMenu() {
+    document.addEventListener('click', e => {
+      const a = e.target.closest('[data-nav]');
+      if (!a || a.dataset.nav === 'preparer' || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      _naviguer(a.dataset.nav);
+    });
+
+    const plus = document.querySelector('.plus-bouton');
+    const menu = document.getElementById('plus-menu');
+    document.addEventListener('click', e => {
+      const ouvrir = e.target.closest('.plus-bouton') && !menu.classList.contains('ouvert');
+      menu.classList.toggle('ouvert', !!ouvrir);
+      plus.setAttribute('aria-expanded', !!ouvrir);
+    });
+    menu.querySelectorAll('[data-relais]').forEach(b => b.addEventListener('click', () =>
+      document.getElementById(`btn-${b.dataset.relais}-${_onglet}`)?.click()));
+
+    _attacherFiltresTel();
+    _attacherBarreTel();
+    _telephone.addEventListener('change', () => { if (_TYPES_ONGLET[_onglet]) _rafraichirStock(); });
+  }
+
+  /* ── Stock en fiches sur téléphone ───────────────────────────────── */
+
+  const _telephone = window.matchMedia('(max-width: 768px)');
+  let _ongletStock = 'profils';   // dernier onglet ouvert dans « Stock »
+
+  // La section et l'épaisseur se choisissent déjà dans la recherche et les boutons rapides
+  const _FILTRES_FICHES = {
+    profils: [['dispo', 'Statut'], ['lieu', 'Emplacement'], ['chantier', 'Chantier'], ['classe', 'Nuance'], ['origine', 'Chantier d\'origine'], ['fournisseur', 'Fournisseur']],
+    toles:   [['dispo', 'Statut'], ['type', 'Type'], ['lieu', 'Emplacement'], ['chantier', 'Chantier d\'origine'], ['classe', 'Nuance']],
+  };
+  const _TRIS_FICHES = {
+    profils: [['designation', 'Désignation'], ['longueur', 'Longueur'], ['lieu', 'Emplacement'], ['date', 'Date']],
+    toles:   [['epaisseur', 'Épaisseur'], ['dimensions', 'Dimensions'], ['quantite', 'Quantité'], ['lieu', 'Emplacement'], ['date', 'Date']],
+  };
+
+  const _filtresOnglet = () => _onglet === 'profils' ? _filtresP : _filtresT;
+
+  /** Choix d'un filtre : [nom, valeurs]. Les emplacements sont réunis par zone. */
+  function _choixFiltre(cle) {
+    const options = _optionsFiltre(`${_onglet === 'profils' ? 'p' : 't'}-${cle}`);
+    if (cle !== 'lieu') return options.map(o => [o.label, [o.value]]);
+    const zones = new Map();
+    options.forEach(({ value }) => { const z = value.replace(/ - [A-Z]+\d+$/, ''); zones.set(z, [...(zones.get(z) || []), value]); });
+    return [...zones].sort(([a], [b]) => a.localeCompare(b, 'fr', { numeric: true }));
+  }
+
+  function _rendreFiltresTel() {
+    const d = document.getElementById('stock-filtres'), f = _filtresOnglet(), y = d.querySelector('.filtres-corps')?.scrollTop || 0, n = _nbAffiches, mot = _onglet === 'profils' ? 'barre' : 'fiche';
+    const tris = _TRIS_FICHES[_onglet].flatMap(([col, nom]) => [['asc', '↑'], ['desc', '↓']].map(([ordre, fl]) =>
+      `<option value="${col}|${ordre}"${_tri.col === col && _tri.ordre === ordre ? ' selected' : ''}>${nom} ${fl}</option>`)).join('');
+    d.innerHTML = `<header><h2>Filtrer ${_onglet === 'profils' ? 'les profilés' : 'les tôles'}</h2><button type="button" class="fiche-fermer" data-filtres="fermer" aria-label="Fermer">✕</button></header>
+      <div class="filtres-corps">${_FILTRES_FICHES[_onglet].map(([cle, titre]) => {
+        const choix = _choixFiltre(cle);
+        return choix.length ? `<h3>${titre}</h3><div class="filtres-choix">${choix.map(([nom, valeurs], i) => `<button type="button" data-filtres="choix" data-cle="${cle}" data-i="${i}" aria-pressed="${valeurs.every(v => f[cle].has(v))}">${_e(nom)}</button>`).join('')}</div>` : '';
+      }).join('')}
+      <h3><label for="filtres-tri">Trier par</label></h3><select id="filtres-tri" class="ad-champ"><option value="">Ordre habituel</option>${tris}</select></div>
+      <footer><button type="button" class="ch-bouton" data-filtres="effacer">Tout effacer</button><button type="button" class="ch-bouton rouge" data-filtres="fermer">${n ? `Voir ${n} ${mot}${n > 1 ? 's' : ''}` : 'Aucun résultat'}</button></footer>`;
+    d.querySelector('.filtres-corps').scrollTop = y;
+  }
+
+  function _attacherFiltresTel() {
+    const d = document.getElementById('stock-filtres');
+    document.getElementById('stock-filtrer').addEventListener('click', () => { _rendreFiltresTel(); d.showModal(); });
+    d.addEventListener('click', e => {
+      const b = e.target.closest('[data-filtres]');
+      if (e.target === d || b?.dataset.filtres === 'fermer') return d.close();
+      if (!b) return;
+      const { cle, i } = b.dataset, f = _filtresOnglet();
+      if (b.dataset.filtres === 'effacer') {
+        _FILTRES_FICHES[_onglet].forEach(([k]) => f[k].clear());
+        _tri = { col: null, ordre: 'asc' };
+      } else {
+        const actif = b.getAttribute('aria-pressed') === 'true';
+        _choixFiltre(cle)[i][1].forEach(v => { if (actif) f[cle].delete(v); else f[cle].add(v); });
+      }
+      _rafraichirStock();
+      _rendreFiltresTel();
+      if (cle) d.querySelector(`[data-cle="${cle}"][data-i="${i}"]`)?.focus();
+    });
+    d.addEventListener('change', e => {
+      if (e.target.id !== 'filtres-tri') return;
+      const [col, ordre] = e.target.value.split('|');
+      _tri = { col: col || null, ordre: ordre || 'asc' };
+      _rafraichirStock();
+    });
+  }
+  let _nbAffiches = 0;   // éléments affichés après filtrage
+
+  const _TYPES_ONGLET = { profils: 'profil', toles: 'tole', consommables: 'consommable' };
+  const _champTexte = () => document.getElementById({ profils: 'p-recherche', toles: 't-recherche', consommables: 'conso-recherche' }[_onglet]);
+  const _texteStock = () => (_champTexte()?.value || '').trim();
+
+  /** Barre de recherche et filtres rapides du stock sur téléphone. */
+  function _majBarreTel() {
+    const type = _TYPES_ONGLET[_onglet];
+    document.getElementById('stock-tel').hidden = !type;
+    if (!type) return;
+    const f = _filtresOnglet(), conso = type === 'consommable';
+    const familles = conso ? new Set([_consoFiltreCat].filter(Boolean)) : type === 'profil' ? f.type : f.epaisseur;
+    const precis = conso ? new Set() : type === 'profil' ? f.desig : f.type;
+    const libelle = familles.size !== 1 ? '' : [...familles].map(x => type === 'tole' ? `${x} mm` : x)
+      + (precis.size === 1 ? ` ${[...precis].map(x => type === 'tole' ? _LABEL_TYPE_TOLE[x] || x : x)}` : '');
+    const champ = document.getElementById('stock-recherche');
+    const valeur = _champTexte().value || libelle;
+    if (champ.value !== valeur) champ.value = valeur;
+    champ.placeholder = _CATEGORIES_ACCUEIL[type].exemple;
+    document.getElementById('stock-vider').hidden = !valeur;
+
+    const puce = (action, id, nom, actif) => `<button type="button" data-puce="${action}" data-id="${_e(id)}" aria-pressed="${actif}">${_e(nom)}</button>`;
+    const filtrer = document.getElementById('stock-filtrer'), nb = conso ? 0 : _FILTRES_FICHES[_onglet].filter(([cle]) => f[cle].size).length + (_tri.col ? 1 : 0);
+    filtrer.hidden = conso;
+    filtrer.classList.toggle('actif', nb > 0);
+    filtrer.querySelector('b').textContent = nb || '';
+    const z = document.getElementById('stock-puces'), x = z.scrollLeft;
+    z.innerHTML = ''
+      + (conso ? '' : puce('dispo', '', 'Disponible', f.dispo.size === 1 && f.dispo.has('disponible')))
+      + _famillesAccueil(type).map(([cle, nom]) => puce('famille', cle, nom, familles.has(cle))).join('');
+    z.scrollLeft = x;
+    const ajout = document.getElementById('stock-ajouter');
+    ajout.textContent = { profil: '+ Profilé', tole: '+ Tôle', consommable: '+ Consommable' }[type];
+  }
+
+  /** Remplace le texte et la famille cherchés, puis réaffiche la liste. */
+  function _chercherStock(texte) {
+    _filtreAjouts = null;
+    const champ = _champTexte();
+    if (_onglet === 'consommables') { _consoFiltreCat = ''; _consoRecherche = texte; }
+    else if (_onglet === 'profils') { _filtresP.type.clear(); _filtresP.desig.clear(); }
+    else { _filtresT.epaisseur.clear(); _filtresT.type.clear(); }
+    champ.value = texte;
+    _rafraichirStock();
+  }
+
+  function _rafraichirStock() {
+    if (_onglet === 'consommables') _rendreConsommables(); else _filtrer();
+    document.querySelector('.zone-tableau').scrollTop = 0;
+  }
+
+  function _attacherBarreTel() {
+    const barre = document.getElementById('stock-tel'), champ = document.getElementById('stock-recherche');
+    const guide = ouvert => {
+      if (_guideOuvert === ouvert || _onglet === 'accueil') return;
+      _guideOuvert = ouvert;
+      _categorieAccueil = _familleAccueil = '';
+      _rendreCategories(null);
+    };
+    ['focus', 'click'].forEach(ev => champ.addEventListener(ev, () => { if (!_texteStock()) guide(true); }));
+    champ.addEventListener('input', () => { _chercherStock(champ.value); _guideOuvert = !champ.value.trim(); _rendreCategories(null); });
+    champ.addEventListener('keydown', e => { if (e.key === 'Enter') champ.blur(); });
+    barre.addEventListener('keydown', e => { if (e.key === 'Escape') guide(false); });
+    document.addEventListener('click', e => {
+      if (!e.composedPath().some(el => ['stock-recherche', 'stock-guide'].includes(el.id))) guide(false);
+    });
+    barre.addEventListener('click', e => {
+      const choix = e.target.closest('[data-accueil]'), puce = e.target.closest('[data-puce]');
+      if (choix) {
+        const { accueil, id } = choix.dataset;
+        if (accueil === 'categorie') return _choisirCategorie(id);
+        if (accueil === 'retour-famille') { _familleAccueil = ''; return _rendreGuide(); }
+        accueil === 'famille' ? _choisirFamille(id) : _choisirFamille(_familleAccueil, id);
+        return _rendreCategories(null);
+      }
+      if (e.target.closest('#stock-vider')) return _chercherStock('');
+      if (e.target.closest('#stock-ajouter'))
+        return document.getElementById({ profils: 'btn-ajout-profil', toles: 'btn-ajout-tole-tab', consommables: 'btn-commande-consommables' }[_onglet]).click();
+      if (!puce) return;
+      const f = _filtresOnglet(), id = puce.dataset.id;
+      switch (puce.dataset.puce) {
+        case 'dispo': {
+          const actif = f.dispo.size === 1 && f.dispo.has('disponible');
+          f.dispo.clear();
+          if (!actif) f.dispo.add('disponible');
+          break;
+        }
+        case 'famille': {
+          const actif = puce.getAttribute('aria-pressed') === 'true';
+          _chercherStock('');
+          if (!actif) {
+            if (_onglet === 'consommables') _consoFiltreCat = id;
+            else (_onglet === 'profils' ? _filtresP.type : _filtresT.epaisseur).add(id);
+          }
+        }
+      }
+      _rafraichirStock();
+    });
+  }
+
+  /* Groupes par section : repliés par défaut, dépliés pendant une recherche précise. */
+  let _groupesBascules = new Set();
+  let _groupesDeplies = false;
+
+  const _nomGroupe = b => b.categorie === 'profil' ? _libelleElement(b) : `${b.epaisseur_mm} mm ${_LABEL_TYPE_TOLE[b.type_tole] || b.type_tole || ''}`.trim();
+  const _fr = (v, dec = 1) => v.toLocaleString('fr-FR', { maximumFractionDigits: dec });
+
+  /** Date du dernier changement dans tout l'onglet (entrée, modification, sortie), même si la liste est filtrée. */
+  function _derniereMaj() {
+    const type = _TYPES_ONGLET[_onglet];
+    const dates = type === 'consommable'
+      ? [..._consommables.flatMap(c => [c.updated_at, c.created_at]), ..._consoMouvements.map(m => m.created_at)]
+      : _data.barres.filter(b => b.categorie === type).flatMap(b => [b.date_modif, b.date_validation, b.date_ajout]);
+    const t = Math.max(0, ...dates.map(d => Date.parse(d) || 0));
+    return t ? ` · màj le ${_fmtDate(new Date(t).toISOString())}` : '';
+  }
+
+  /** Nombre et métrage (ou surface) d'un ensemble de barres ou de tôles. */
+  function _totaux(l) {
+    const tole = l[0].categorie === 'tole';
+    const nb = tole ? l.reduce((a, b) => a + (b.quantite || 0), 0) : l.length;
+    return [`${nb} ${tole ? 'tôle' : 'barre'}${nb > 1 ? 's' : ''}`,
+      tole ? `${_fr(l.reduce((a, b) => a + _surfaceTole(b) * (b.quantite || 0), 0))} m²` : `${_fr(l.reduce((a, b) => a + (b.longueur_m || 0), 0))} m`];
+  }
+
+  function _ligneGroupe(b) {
+    const profil = b.categorie === 'profil';
+    const etat = { ajout_en_attente: 'Ajout à valider', attribution_demandee: 'Demandée',
+      affecte: _labelChantier(b.chantier_affectation) || 'Affectée' }[_statutAffiche(b)];
+    const modif = Auth.hasRight('can_edit'), choisie = modif && _selectionIds.has(b.id);
+    const details = [b.id, profil ? '' : `${b.largeur_mm}×${b.longueur_mm}`, b.classe_acier, b.is_chute ? 'chute' : ''].filter(Boolean).join(' · ');
+    return `<div class="fiche${choisie ? ' ligne-selectee' : ''}">
+      ${modif ? `<label><input type="checkbox" class="chk-barre" data-id="${_e(b.id)}" aria-label="Sélectionner ${_e(b.id)}"${choisie ? ' checked' : ''}></label>` : ''}
+      <button type="button" data-fiche="${_e(b.id)}"><strong>${profil ? `${_fr(b.longueur_m || 0, 2)} m` : _totaux([b])[0]}</strong>
+        <span>${_e(b.lieu_stockage || 'Sans emplacement')}<small>${_e(details)}</small></span>${etat ? `<em>${_e(etat)}</em>` : ''}</button></div>`;
+  }
+
+  function _ouvertures(deplies) {
+    if (deplies !== _groupesDeplies) { _groupesDeplies = deplies; _groupesBascules.clear(); }
+    return g => deplies !== _groupesBascules.has(g);
+  }
+
+  /* Ordinateur : tableau découpé par section, ou liste simple triable sur tout le stock. */
+  const CLE_GROUPES = 'lbf-stock-groupes';
+  let _parGroupe = true;
+  try { _parGroupe = localStorage.getItem(CLE_GROUPES) !== 'non'; } catch { /* stockage du navigateur indisponible */ }
+  const _COLS_GROUPE = { profil: ['type', 'designation'], tole: ['type', 'epaisseur'] };   // déjà dites par le titre du groupe
+  const _colonnes = (cols, vis, categorie) => cols.filter(c => vis[c.key] && !(_parGroupe && _COLS_GROUPE[categorie].includes(c.key)));
+  const _kgElement = b => (b.categorie === 'profil' ? _poidsEffectifProfil(b) : b.poids_total_kg) || 0;
+  const _fmtKg = v => `${Math.round(v).toLocaleString('fr-FR')} kg`;
+  const _taille = b => b.categorie === 'profil' ? b.longueur_m || 0 : _surfaceTole(b);
+
+  function _enteteTableau(data) {
+    const nb = _nbGroupes(data), ouvert = _ouvertures(true), tous = data.every(b => ouvert(_nomGroupe(b)));
+    return `<div class="tab-tete"><p>${data.length ? `<strong>${_totaux(data).join(' · ')} · ${_fmtKg(data.reduce((s, b) => s + _kgElement(b), 0))}</strong>` : ''}${_derniereMaj()}</p>
+      ${_parGroupe && nb > 1 ? `<button type="button" class="tab-lien" data-groupes="${tous ? 'replier' : 'deplier'}">${tous ? 'Tout replier' : 'Tout déplier'}</button>` : ''}
+      <div class="tab-mode" role="group" aria-label="Présentation"><button type="button" data-presentation="groupes" aria-pressed="${_parGroupe}">${_onglet === 'profils' ? 'Par section' : 'Par épaisseur'}</button><button type="button" data-presentation="liste" aria-pressed="${!_parGroupe}">Liste</button></div></div>`;
+  }
+  const _nbGroupes = data => new Set(data.map(_nomGroupe)).size;
+
+  /** Corps du tableau : une ligne de titre par groupe, puis ses éléments. */
+  function _corpsTableau(data, nbCols, ligne, bas = () => false) {
+    const pareil = (a, b) => _nomGroupe(a).localeCompare(_nomGroupe(b), 'fr', { numeric: true });
+    const liste = _tri.col || _filtreZone ? data : [...data].sort((a, b) => pareil(a, b) || _taille(b) - _taille(a));
+    if (!_parGroupe) return liste.map((b, i) => ligne(b, i % 2)).join('');
+    const groupes = new Map(), ouvert = _ouvertures(true);
+    liste.forEach(b => { const g = _nomGroupe(b); if (!groupes.has(g)) groupes.set(g, []); groupes.get(g).push(b); });
+    return [...groupes].sort(([, a], [, b]) => pareil(a[0], b[0])).map(([g, l]) => {
+      const [nb, total] = _totaux(l), pris = l.filter(b => _statutAffiche(b) !== 'disponible').length, tailles = l.map(_taille), o = ouvert(g);
+      const plage = l[0].categorie === 'profil' && Math.min(...tailles) < Math.max(...tailles) ? `de ${_fr(Math.min(...tailles), 2)} à ${_fr(Math.max(...tailles), 2)} m` : '';
+      return `<tr class="tr-groupe"><td colspan="${nbCols}"><button type="button" data-groupe="${_e(g)}" aria-expanded="${o}"><strong>${_e(g)}</strong><b>${nb}</b><span>${total}</span><span>${_fmtKg(l.reduce((s, b) => s + _kgElement(b), 0))}</span><small>${bas(l[0]) ? '<mark>sous le seuil</mark>' : ''}${[plage, pris ? `${pris} non libre${pris > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</small></button></td></tr>${o ? l.map((b, i) => ligne(b, i % 2)).join('') : ''}`;
+    }).join('');
+  }
+
+  function _htmlFiches(data) {
+    if (!data.length) return `<div class="fiches"><p class="fiches-vide">Rien en stock pour ces critères.</p></div>`;
+    const groupes = new Map();
+    data.forEach(b => { const g = _nomGroupe(b); groupes.set(g, [...(groupes.get(g) || []), b]); });
+    let liste = [...groupes];
+    if (!_tri.col) {
+      liste.sort(([a], [b]) => a.localeCompare(b, 'fr', { numeric: true }));
+      if (!_filtreZone) liste.forEach(([, l]) => l.sort((a, b) => (b.longueur_m || b.quantite || 0) - (a.longueur_m || a.quantite || 0)));
+    }
+    const deplies = liste.length === 1 || !!_texteStock() || !!_filtreZone || !!_filtreAjouts;
+    const ouvert = _ouvertures(deplies), tous = liste.every(([g]) => ouvert(g));
+    return `<div class="fiches">
+      <p class="fiches-total"><span>${_totaux(data).join(' · ')}${_derniereMaj()}</span>${liste.length > 1 ? `<button type="button" data-groupes="${tous ? 'replier' : 'deplier'}">${tous ? 'Tout replier' : 'Tout déplier'}</button>` : ''}</p>
+      ${liste.map(([g, l]) => {
+        const [nb, total] = _totaux(l), affectes = l.filter(b => _statutAffiche(b) !== 'disponible').length;
+        const longueurs = l.map(b => b.longueur_m || 0);
+        const resume = l.length === 1 ? l[0].lieu_stockage || '' : l[0].categorie === 'profil'
+          ? `de ${_fr(Math.min(...longueurs), 2)} à ${_fr(Math.max(...longueurs), 2)} m`
+          : [...new Set(l.map(b => `${b.largeur_mm}×${b.longueur_mm}`))].slice(0, 2).join(', ');
+        return `<section class="groupe"><button type="button" class="groupe-titre" data-groupe="${_e(g)}" aria-expanded="${ouvert(g)}"><strong>${_e(g)}</strong><em>${nb}</em>
+          <small>${_e([resume, affectes ? `${affectes} non libre${affectes > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · '))}</small><small>${total}</small></button>
+          ${ouvert(g) ? l.map(_ligneGroupe).join('') : ''}</section>`;
+      }).join('')}</div>`;
+  }
+
+  /** État d'un élément, écrit en haut de sa fiche. */
+  function _etatFiche(b) {
+    const demande = _demandes.find(d => d.id_barre === b.id), debit = _debits.find(d => d.etat === 'reserve' && (d.reservations || []).some(r => r.id === b.id));
+    if (b.statut === 'archivee' && b.motif_archive) return { type: 'attente', texte: b.motif_archive };
+    if (b.statut === 'archivee') return { type: 'sorti', texte: b.chantier_affectation ? `Sortie, ${b.chantier_affectation}` : 'Sortie du stock' };
+    if (b.statut === 'refuse')   return { type: 'sorti', texte: 'Ajout refusé' };
+    if (b.statut === 'en_attente') return { type: 'attente', texte: 'Ajout à valider' };
+    if (demande) return { type: 'attente', texte: `Demandée par ${demande.demandeur || '—'} pour ${demande.chantier_demande || '—'}` };
+    if (debit)   return { type: 'attente', texte: `Réservée, débit « ${debit.nom} »` };
+    return b.disponibilite === 'disponible' ? { type: 'libre', texte: 'Disponible' } : { type: 'attente', texte: `Affectée à ${b.chantier_affectation || 'un chantier'}` };
+  }
+
+  const _nomFiche = b => b.categorie === 'profil' && _sectionDeBarre(b) ? CalculsDebit.nomProfil(_sectionDeBarre(b)) : _nomGroupe(b);
+
+  /** Fiche commune aux barres et aux tôles : onglets (js/fiche.js), puis boutons d'action. */
+  function _ouvrirFiche(m, b, onglet = 'article') {
+    const profil = b.categorie === 'profil', z = m.querySelector('.fv'), modif = Auth.hasRight('can_edit') && ['valide', 'en_attente'].includes(b.statut);
+    m.classList.add('fiche-vue');
+    m.classList.remove('fiche-saisie');
+    // L'historique d'un morceau sorti est tenu sur la barre ou la tôle d'où il vient
+    const origine = CalculsFiche.origine(b, _data.barres), source = origine && b.statut === 'archivee' && !b.is_chute ? origine : b;
+    const d = {
+      b, source, onglet, nom: _nomFiche(b), etat: _etatFiche(b), plan: !_estVisiteurAnonyme && (() => { _fermerModale(m.id); _ouvrirCarte(b.lieu_stockage); }), chantier: n => _labelChantier(n) || n,
+      poids: profil ? _poidsEffectifProfil(b) : b.poids_total_kg, section: profil ? _sectionDeBarre(b) : null,
+      origine, morceaux: CalculsFiche.morceaux(source, _data.barres), chutes: CalculsFiche.chutes(source, _data.barres),
+      mouvements: null, erreur: false,
+      fermer: () => _fermerModale(m.id),
+      ouvrir: id => { _fermerModale(m.id); _parId(id).categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id); },
+    };
+    const icone = c => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c}"/></svg>`;
+    const actions = m.querySelector('.fiche-actions');
+    actions.innerHTML = modif ? [
+      ['chantier', b.chantier_affectation ? 'Chantier' : 'Affecter', 'M3 21h18M6 21V8l6-4 6 4v13M10 21v-5h4v5'],
+      ['lieu', 'Déplacer', 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3'],
+      ['modifier', 'Modifier', 'M4 20l1-5L16 4l4 4L9 19z'],
+    ].map(([a, nom, c]) => `<button type="button" data-fiche-action="${a}">${icone(c)}${nom}</button>`).join('')
+      : b.motif_archive && b.statut === 'archivee' && Auth.hasRight('can_validate') ? '<button type="button" class="seul" data-fiche-action="remettre">Retrouvée : remettre en stock</button>' : '';
+    actions.onclick = e => {
+      const action = e.target.closest('[data-fiche-action]')?.dataset.ficheAction;
+      if (!action) return;
+      if (action === 'remettre') return _remettreEnStock(b, m);
+      if (action === 'modifier' && profil) return _entrerEditionFicheProfil(b.id, m);
+      _fermerModale(m.id);
+      if (action === 'modifier') return ouvrirModification(b.id);
+      _selectionIds.clear();
+      _selectionIds.add(b.id);
+      _selectionDeFiche = true;
+      _ouvrirActionGroupee(action);
+    };
+    Fiche.afficher(z, d);
+    m.querySelector('.modale-footer').hidden = ![...m.querySelectorAll('.modale-footer button')].some(x => x.style.display !== 'none');
+    _ouvrirModale(m.id);
+    window.SB.lireHistoriqueParBarre(source.id).then(l => { d.mouvements = CalculsFiche.mouvements(l, source); }, err => { console.error('[Fiche]', err); d.erreur = true; })
+      .then(() => { if (_selection === b && d.onglet === 'historique') Fiche.afficher(z, d); });
+  }
+
+  /** Article déclaré absent à un inventaire, puis retrouvé. */
+  async function _remettreEnStock(b, m) {
+    const lieu = _lieux.includes(b.lieu_stockage) || _racks.some(r => r.nom === b.lieu_stockage) ? b.lieu_stockage : _lieux[0];
+    if (!confirm(`Remettre ${b.id} en stock, en ${lieu} ? Vous pourrez ensuite le déplacer.`)) return;
+    try {
+      _integrerLignes([await window.SB.rpc('remettre_en_stock', { p_id: b.id, p_lieu: lieu })]);
+      _fermerModale(m.id);
+      _filtrer();
+      _notif(`${b.id} remis en stock`, 'succes');
+    } catch (err) { console.error('[Stock]', err); _notif('Non enregistré : vérifiez la connexion et réessayez', 'erreur'); }
+  }
+
+  /** Section de la bibliothèque ; un tube existe à chaud et à froid : on garde celui dont le poids est le plus proche. */
+  function _sectionDeBarre(b) {
+    const toutes = (_sections?.standard || []).flatMap(g => g.sections).filter(s => CalculsDebit.memeProfil(b, CalculsDebit.nomProfil(s)));
+    return toutes.sort((x, y) => Math.abs(x.pml - b.poids_ml) - Math.abs(y.pml - b.poids_ml))[0] || null;
+  }
+  let _selectionDeFiche = false;   // sélection d'un seul élément faite depuis sa fiche
+
+  function _ouvrirProfilDemande() {
+    const p = new URLSearchParams(window.location.search);
+    if (!p.get('type')) return;
+    _resetFiltres('profils');
+    _basculerOnglet('profils');
+    p.getAll('type').forEach(t => _filtresP.type.add(t));
+    p.getAll('desig').forEach(d => _filtresP.desig.add(d));
+    _filtrer();
+    history.replaceState(null, '', window.location.pathname);
+  }
+
+  function _ouvrirZone(zone, allee = '') {
+    _filtreZone = { nom: zone.nom, allee };
+    const { profil, tole } = _contenuZone();
+    _basculerOnglet(!profil && tole ? 'toles' : 'profils');
+  }
+
+  function _contenuZone() {
+    const n = { profil: 0, tole: 0 };
+    _data.barres.forEach(b => {
+      if (b.statut !== 'archivee' && b.statut !== 'refuse' && CalculsStock.dansZone(b.lieu_stockage, _filtreZone.nom, _filtreZone.allee))
+        n[b.categorie] += b.categorie === 'tole' ? (b.quantite || 1) : 1;
+    });
+    return n;
+  }
+
+  /** N'affiche que ce qui vient d'être ajouté, sans les filtres en cours. */
+  function _voirAjouts(onglet, ids) {
+    _basculerOnglet(onglet);
+    _resetFiltres(onglet);
+    _filtreAjouts = { onglet, ids: new Set(ids) };
+    _rafraichirStock();
+  }
+
+  function _majBandeauZone() {
+    const z = document.getElementById('bandeau-zone');
+    if (!z) return;
+    if (_filtreAjouts) {
+      const n = _filtreAjouts.ids.size;
+      z.hidden = false;
+      z.innerHTML = `<strong>${n > 1 ? `Vos ${n} derniers ajouts` : 'Votre dernier ajout'}</strong><button data-zone-fermer>✕ Tout le stock</button>`;
+      return;
+    }
+    z.hidden = !_filtreZone || !['profils', 'toles'].includes(_onglet);
+    if (z.hidden) return;
+    const n = _contenuZone();
+    const btn = (onglet, nb, mot) => `<button data-zone-onglet="${onglet}" class="${_onglet === onglet ? 'actif' : ''}">${nb} ${mot}${nb > 1 ? 's' : ''}</button>`;
+    z.innerHTML = `
+      <strong>📍 ${_e(_filtreZone.nom)}${_filtreZone.allee ? ` · allée ${_e(_filtreZone.allee)}` : ''}</strong>
+      ${btn('profils', n.profil, 'profilé')}${btn('toles', n.tole, 'tôle')}
+      ${Auth.hasRight('can_edit') ? '<button data-zone-inventaire>Inventaire</button>' : ''}<button data-zone-fermer>✕ Tout le stock</button>`;
+  }
+
+  /* ── Accueil : recherche et alertes ──────────────────────────────── */
+
+  const _MAX_RESULTATS = 8;
+
+  function _libelleElement(b) {
+    return b.categorie === 'profil'
+      ? `${b.section_type || ''} ${b.designation || ''}`.trim()
+      : `Tôle ${b.epaisseur_mm} mm ${_LABEL_TYPE_TOLE[b.type_tole] || b.type_tole || ''}`.trim();
+  }
+
+  function _tailleElement(b) {
+    return b.categorie === 'profil' ? `${(b.longueur_m || 0).toFixed(2).replace('.', ',')} m`
+      : `${b.largeur_mm}×${b.longueur_mm} · ${b.quantite} pièce${b.quantite > 1 ? 's' : ''}${b.is_chute ? ' · chute' : ''}`;
+  }
+
+  function _indexRecherche() {
+    const index = _racks.map(r => ({ type: 'zone', id: r.id, titre: r.nom, detail: 'Voir le contenu', texte: r.nom }));
+    _data.barres.filter(b => b.statut !== 'archivee' && b.statut !== 'refuse').forEach(b => {
+      const titre = _libelleElement(b), chantier = _labelChantier(b.chantier_affectation) || b.chantier_affectation;
+      index.push({
+        type: b.categorie, id: b.id, titre,
+        detail: [_tailleElement(b), b.lieu_stockage, chantier ? `→ ${chantier}` : ''].filter(Boolean).join(' · '),
+        texte: [b.id, titre, `${b.section_type || ''}${b.designation || ''}`, b.categorie === 'tole' ? `${b.largeur_mm}x${b.longueur_mm} ${b.longueur_mm}` : '',
+          b.is_chute ? 'chute' : '', b.classe_acier, b.lieu_stockage, chantier, b.ref_commande, b.fournisseur, b.commentaire].join(' '),
+      });
+    });
+    // Déjà sortis : en dernier, pour retrouver leur historique
+    const sortis = Auth.hasRight('can_edit') ? CalculsFiche.archives(_data.barres.filter(b => b.statut === 'archivee')) : [];
+    if (Auth.hasRight('can_edit')) _consommables.forEach(c => index.push({
+      type: 'consommable', id: c.id, titre: c.description, detail: `${c.qte ?? 0} en stock`,
+      texte: [c.description, c.reference, c.categorie].join(' '),
+    }));
+    sortis.forEach(({ id, q, chantier, date, b }) => index.push({
+      type: 'sorti', id, titre: _libelleElement(b), detail: `Sortie le ${_fmtDate(date)} · ${b.categorie === 'tole' ? CalculsFiche.tolees(q) : CalculsFiche.metres(q)}${chantier ? ` → ${chantier}` : ''}`,
+      texte: [id, _libelleElement(b), `${b.section_type || ''}${b.designation || ''}`, _labelChantier(chantier), 'sorti sortie archive'].join(' '),
+    }));
+    return index;
+  }
+
+  const _LIBELLES_RECHERCHE = { zone: 'Zones', profil: 'Profilés', tole: 'Tôles', consommable: 'Consommables', sorti: 'Déjà sortis' };
+
+  let _categorieAccueil = '';   // catégorie choisie pour trier les résultats de la recherche
+
+  function _rendreSalut() {
+    const nom = Auth.getSession()?.nomComplet || '';
+    document.getElementById('accueil-salut').textContent =
+      `${new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'}${nom && !nom.includes('@') ? ` ${nom}` : ''}, bienvenue dans votre stock.`;
+  }
+
+  let _familleAccueil = '';   // famille choisie : IPE… avant la section, ou épaisseur avant le type de tôle
+  let _guideOuvert = false;   // liste de choix sous la barre de recherche
+
+  const _CATEGORIES_ACCUEIL = {
+    profil:      { nom: 'Profilés',     onglet: 'profils',      choix: 'Quel profil ?',     tous: 'Tous les profilés',     exemple: 'IPE 200, HEA 140, Rack 3…' },
+    tole:        { nom: 'Tôles',        onglet: 'toles',        choix: 'Quelle épaisseur ?', tous: 'Toutes les tôles',      exemple: '10 mm, galvanisé, 1500x3000…' },
+    consommable: { nom: 'Consommables', onglet: 'consommables', choix: 'Quelle famille ?',  tous: 'Tous les consommables', exemple: 'Buse, disque, électrode…' },
+  };
+
+  /** Familles présentes en stock pour une catégorie : [valeur, libellé, nombre]. */
+  function _famillesAccueil(type) {
+    const n = new Map();
+    const ajouter = (cle, nb = 1) => { if (cle) n.set(cle, (n.get(cle) || 0) + nb); };
+    if (type === 'consommable') _consommables.forEach(c => ajouter(c.categorie));
+    else _data.barres.filter(b => b.categorie === type && b.statut !== 'archivee' && b.statut !== 'refuse')
+      .forEach(b => type === 'profil' ? ajouter(b.section_type) : ajouter(String(b.epaisseur_mm), b.quantite || 1));
+    const unite = { profil: 'barre', tole: 'tôle', consommable: 'référence' }[type];
+    return [...n].sort((a, b) => a[0].localeCompare(b[0], 'fr', { numeric: true }))
+      .map(([cle, nb]) => [cle, type === 'tole' ? `${cle} mm` : cle, `${nb} ${unite}${nb > 1 ? 's' : ''}`]);
+  }
+
+  /** Sections en stock pour une famille de profilés : [désignation, libellé, nombre et métrage]. */
+  function _sectionsAccueil(famille) {
+    const n = new Map();
+    _data.barres.filter(b => b.categorie === 'profil' && b.section_type === famille && b.designation && b.statut !== 'archivee' && b.statut !== 'refuse')
+      .forEach(b => { const x = n.get(b.designation) || { nb: 0, m: 0 }; x.nb++; x.m += b.longueur_m || 0; n.set(b.designation, x); });
+    return [...n].sort((a, b) => a[0].localeCompare(b[0], 'fr', { numeric: true }))
+      .map(([d, x]) => [d, `${famille} ${d}`, `${x.nb} barre${x.nb > 1 ? 's' : ''} · ${x.m.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m`]);
+  }
+
+  /** Types en stock pour une épaisseur de tôle : [type, libellé, nombre et surface]. */
+  function _typesAccueil(epaisseur) {
+    const n = new Map();
+    _data.barres.filter(b => b.categorie === 'tole' && String(b.epaisseur_mm) === epaisseur && b.type_tole && b.statut !== 'archivee' && b.statut !== 'refuse')
+      .forEach(b => { const x = n.get(b.type_tole) || { nb: 0, m2: 0 }, q = b.quantite || 1; x.nb += q; x.m2 += _surfaceTole(b) * q; n.set(b.type_tole, x); });
+    return [...n].map(([t, x]) => [t, `${epaisseur} mm ${_LABEL_TYPE_TOLE[t] || t}`, `${x.nb} tôle${x.nb > 1 ? 's' : ''} · ${x.m2.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m²`])
+      .sort((a, b) => a[1].localeCompare(b[1], 'fr'));
+  }
+
+  /** Liste ouverte au clic dans la barre : la catégorie, sa famille, puis la section (profilé) ou le type (tôle). Pendant la saisie : tri des résultats. */
+  function _rendreCategories(trouves) {
+    const surAccueil = _onglet === 'accueil';
+    const z = document.getElementById(surAccueil ? 'accueil-categories' : 'stock-guide');
+    const types = Object.keys(_CATEGORIES_ACCUEIL).filter(t => t !== 'consommable' || Auth.hasRight('can_edit'));
+    const cat = _CATEGORIES_ACCUEIL[_categorieAccueil];
+    if (surAccueil) document.getElementById('accueil-recherche').placeholder = cat ? cat.exemple : 'IPE 200, tôle 10 mm, Rack 3…';
+    z.className = trouves ? 'tri' : 'guide';
+    z.hidden = !trouves && (!_guideOuvert || (!surAccueil && !!_texteStock()));
+    const bouton = (action, id, nom, detail = '', plus = '') =>
+      `<button type="button" data-accueil="${action}" data-id="${_e(id)}"${plus}><strong>${_e(nom)}</strong><small>${_e(detail)}</small></button>`;
+    if (trouves) {
+      z.innerHTML = types.map(t => {
+        const n = trouves.filter(e => e.type === t).length;
+        return bouton('categorie', t, _CATEGORIES_ACCUEIL[t].nom, `${n} trouvé${t === 'tole' ? 'e' : ''}${n > 1 ? 's' : ''}`,
+          ` aria-pressed="${_categorieAccueil === t}"${n ? '' : ' disabled'}`);
+      }).join('');
+    } else if (_familleAccueil) {
+      const tole = _categorieAccueil === 'tole';
+      z.innerHTML = `<p><button type="button" data-accueil="retour-famille" data-id="" aria-label="Revenir au choix précédent">←</button>${tole ? 'Quel type ?' : 'Quelle section ?'}</p>`
+        + bouton('section', '', tole ? `Toutes les ${_familleAccueil} mm` : `Tous les ${_familleAccueil}`, _famillesAccueil(_categorieAccueil).find(([cle]) => cle === _familleAccueil)?.[2])
+        + (tole ? _typesAccueil : _sectionsAccueil)(_familleAccueil).map(([cle, nom, detail]) => bouton('section', cle, nom, detail)).join('');
+    } else if (cat) {
+      z.innerHTML = `<p><button type="button" data-accueil="categorie" data-id="" aria-label="Revenir au choix">←</button>${cat.choix}</p>`
+        + bouton('famille', '', cat.tous)
+        + _famillesAccueil(_categorieAccueil).map(([cle, nom, detail]) => bouton('famille', cle, nom, detail)).join('');
+    } else {
+      z.innerHTML = '<p>Que cherchez-vous ?</p>' + types.map(t => bouton('categorie', t, _CATEGORIES_ACCUEIL[t].nom,
+        { profil: 'IPE, HEA, tubes, cornières…', tole: 'épaisseur, puis type', consommable: 'plasma, soudure…' }[t])).join('');
+    }
+  }
+
+  const _rendreGuide = () => _onglet === 'accueil' ? _rendreRecherche() : _rendreCategories(null);
+
+  function _choisirCategorie(type) {
+    const enRecherche = _onglet === 'accueil' && document.getElementById('accueil-recherche').value.trim();
+    _categorieAccueil = enRecherche && _categorieAccueil === type ? '' : type;
+    _rendreGuide();
+  }
+
+  /** Ouvre la liste du stock sur la famille choisie. */
+  function _choisirFamille(cle, section = null) {
+    if (_categorieAccueil !== 'consommable' && cle && section === null) {
+      _familleAccueil = cle;
+      _rendreGuide();
+      document.getElementById(_onglet === 'accueil' ? 'accueil-categories' : 'stock-guide').scrollTop = 0;
+      return;
+    }
+    const type = _categorieAccueil, { onglet } = _CATEGORIES_ACCUEIL[type];
+    _guideOuvert = false;
+    _filtreZone = null;
+    _resetFiltres(onglet);
+    _basculerOnglet(onglet);
+    if (!cle) return;
+    if (type === 'consommable') {
+      _consoFiltreCat = cle;
+      document.querySelectorAll('.conso-cat-btn').forEach(b => b.classList.toggle('actif', b.dataset.consoCat === cle));
+      return _rendreConsommables();
+    }
+    (type === 'profil' ? _filtresP.type : _filtresT.epaisseur).add(cle);
+    if (section) (type === 'profil' ? _filtresP.desig : _filtresT.type).add(section);
+    _filtrer();
+  }
+
+  function _rendreRecherche() {
+    const z = document.getElementById('accueil-resultats');
+    const requete = document.getElementById('accueil-recherche').value.trim();
+    document.getElementById('accueil-alertes').hidden = !!requete;
+    document.getElementById('accueil-raccourcis').hidden = !!requete || !Auth.hasRight('can_edit');
+    if (!requete) { z.innerHTML = ''; _rendreCategories(null); return; }
+    let trouves = CalculsStock.chercher(_indexRecherche(), requete);
+    if (trouves.length && !trouves.some(e => e.type === _categorieAccueil)) _categorieAccueil = '';
+    _rendreCategories(trouves);
+    if (_categorieAccueil) trouves = trouves.filter(e => e.type === _categorieAccueil);
+    const max = _categorieAccueil ? 100 : _MAX_RESULTATS;
+    if (!trouves.length) { z.innerHTML = `<p class="accueil-vide">Rien en stock pour « ${_e(requete)} »</p>`; return; }
+    z.innerHTML = Object.entries(_LIBELLES_RECHERCHE).map(([type, libelle]) => {
+      const groupe = trouves.filter(e => e.type === type);
+      if (!groupe.length) return '';
+      const reste = groupe.length - max;
+      return `<h3>${libelle} (${groupe.length})</h3>${groupe.slice(0, max).map(e => _ligneAccueil({
+        titre: e.titre, detail: e.detail, droite: ['profil', 'tole'].includes(type) ? e.id : '', action: type, id: e.id,
+      })).join('')}${reste > 0 ? `<p class="accueil-vide">et ${reste} autre${reste > 1 ? 's' : ''} : ${_categorieAccueil ? 'précisez la recherche' : `touchez « ${libelle} » en haut pour tout voir`}</p>` : ''}`;
+    }).join('');
+  }
+
+  function _ligneAccueil({ titre, detail, droite = '', action, id = '', classe = '' }) {
+    return `<button class="accueil-ligne ${classe}" data-accueil="${action}" data-id="${_e(String(id))}">
+      <span><strong>${_e(titre)}</strong><small>${_e(detail)}</small></span><em>${_e(droite)}</em></button>`;
+  }
+
+  function _rendreAccueil() {
+    const z = document.getElementById('accueil-alertes');
+    if (!z || !_data) return;
+    const m2 = v => `${v.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m²`;
+    const sections = [];
+
+    if (Auth.hasRight('can_validate')) {
+      const ajouts = _data.barres.filter(b => b.statut === 'en_attente').map(b => _ligneAccueil({
+        titre: `Ajout : ${_libelleElement(b)}`, detail: `${_tailleElement(b)} · par ${b.ajoute_par || '—'}`, droite: b.id, action: 'attente' }));
+      const demandes = _demandes.map(d => _ligneAccueil({
+        titre: `Demande de ${d.demandeur || '—'}`, detail: `${d.id_barre} pour ${_labelChantier(d.chantier_demande) || d.chantier_demande}`, droite: d.id, action: 'attente' }));
+      const inventaires = Inventaire.aValider().map(i => _ligneAccueil({ titre: `Inventaire ${i.zone}`, detail: `${i.ecarts} écart${i.ecarts > 1 ? 's' : ''}, pointé par ${i.par || '—'}`, action: 'inventaire', id: i.id }));
+      sections.push(['À valider', [...ajouts, ...demandes, ...inventaires]]);
+    } else {
+      const libelle = { en_attente: 'En attente', valide: 'Acceptée', refuse: 'Refusée' };
+      sections.push(['Mes demandes', _mesDemandesActives().map(d => _ligneAccueil({
+        titre: `${libelle[d.statut]} : ${d.id_barre}`, detail: _labelChantier(d.chantier_demande) || d.chantier_demande, droite: d.id, action: 'mes-demandes' }))]);
+    }
+
+    const messages = [
+      ...Messages.aTraiter().map(m => _ligneAccueil({ titre: `Message de ${m.auteur}`, detail: `${m.sujet}${m.texte ? ` : ${m.texte.slice(0, 80)}` : ''}`, action: 'messages' })),
+      ...Messages.reponsesNonLues().map(m => _ligneAccueil({ titre: 'Réponse de l\'administrateur', detail: m.sujet, action: 'contact' })),
+    ];
+    if (messages.length) sections.push(['Messages', messages]);
+
+    if (Auth.hasRight('can_edit')) sections.push(['Débits réservés à confirmer', CalculsStock.debitsARappeler(_debits).map(d => _ligneAccueil({
+      titre: d.nom, detail: `${_labelChantier(d.chantier) || d.chantier} : barres bloquées, coupe non validée`, droite: `${d.jours} jours`, action: 'debit', id: d.id }))]);
+
+    // Compte consultation : seulement ses demandes
+    if (Auth.hasRight('can_edit')) sections.push(['Tôles à réapprovisionner', _tolesSousSeuil().map(t => _ligneAccueil({
+      titre: `${t.epaisseur} mm ${_LABEL_TYPE_TOLE[t.type] || t.type || ''}`.trim(),
+      detail: t.surface ? `${m2(t.surface)} en stock, seuil ${m2(t.seuil)}` : `Plus rien en stock, seuil ${m2(t.seuil)}`,
+      droite: t.surface ? `${Math.round(t.surface / t.seuil * 100)} %` : 'Rupture',
+      action: 'seuil', id: `${t.epaisseur}|${t.type || ''}`, classe: t.surface ? '' : 'critique' }))]);
+
+    if (Auth.hasRight('can_edit')) sections.push(['Consommables à racheter', _consommables
+      .filter(c => c.seuil_alerte > 0 && (c.qte ?? 0) <= c.seuil_alerte)
+      .sort((a, b) => a.qte / a.seuil_alerte - b.qte / b.seuil_alerte)
+      .map(c => _ligneAccueil({
+        titre: c.description, detail: `${c.qte ?? 0} en stock, seuil ${c.seuil_alerte}`, droite: c.qte ? '' : 'Rupture',
+        action: 'consommable', id: c.id, classe: c.qte ? '' : 'critique' }))]);
+
+    z.innerHTML = sections.filter(([, l]) => l.length).map(([titre, lignes]) =>
+      `<section><h3>${titre} (${lignes.length})</h3>${lignes.join('')}</section>`).join('')
+      || (Auth.hasRight('can_edit') ? '<p class="accueil-vide">Aucune alerte : rien à valider, rien sous les seuils.</p>'
+        : '<section><h3>Mes demandes</h3><p class="accueil-vide">Aucune demande en cours.</p></section>');
+    _rendreSalut();
+    _rendreRecherche();
+  }
+
+  function _raccourci(id) {
+    if (id === 'sortir') return _basculerOnglet('sortir');
+    if (id === 'ajouter') { const z = document.getElementById('accueil-ajouts'); z.hidden = !z.hidden; return; }
+    document.getElementById(id)?.click();
+  }
+
+  function _attacherAccueil() {
+    document.getElementById('accueil-recherche')?.addEventListener('input', () => { _guideOuvert = true; _familleAccueil = ''; _rendreRecherche(); });
+    const guide = ouvert => {
+      if (_guideOuvert === ouvert || _onglet !== 'accueil') return;
+      _guideOuvert = ouvert;
+      if (!document.getElementById('accueil-recherche').value.trim()) { if (!ouvert) _categorieAccueil = _familleAccueil = ''; _rendreRecherche(); }
+    };
+    ['focus', 'click'].forEach(ev => document.getElementById('accueil-recherche')?.addEventListener(ev, () => guide(true)));
+    document.addEventListener('click', e => {
+      if (!e.composedPath().some(el => ['accueil-recherche', 'accueil-categories'].includes(el.id))) guide(false);
+    });
+    document.getElementById('zone-accueil')?.addEventListener('keydown', e => { if (e.key === 'Escape') guide(false); });
+    document.getElementById('zone-accueil')?.addEventListener('click', e => {
+      const l = e.target.closest('[data-accueil]');
+      if (!l) return;
+      const id = l.dataset.id;
+      switch (l.dataset.accueil) {
+        case 'profil':       return ouvrirDetailProfil(id);
+        case 'tole':         return ouvrirDetailTole(id);
+        case 'sorti':        return _ouvrirHistorique(id);
+        case 'debit':        return void (window.location.href = `bibliotheque.html?debit=${encodeURIComponent(id)}`);
+        case 'raccourci':    return _raccourci(id);
+        case 'categorie':    return _choisirCategorie(id);
+        case 'famille':      return _choisirFamille(id);
+        case 'section':      return _choisirFamille(_familleAccueil, id);
+        case 'retour-famille': _familleAccueil = ''; return _rendreGuide();
+        case 'attente':      return _activerSectionAdmin('valider');
+        case 'messages':     return _activerSectionAdmin('messages');
+        case 'inventaire':   return _ouvrirInventaire({ inventaire: id });
+        case 'contact':      return _naviguer('contact');
+        case 'mes-demandes': return _ouvrirMesDemandes();
+        case 'zone':         return _ouvrirZone(_racks.find(r => r.id === id));
+        case 'seuil': {
+          const [ep, type] = id.split('|');
+          _resetFiltres('toles');
+          _basculerOnglet('toles');
+          _filtresT.epaisseur.add(ep);
+          if (type) _filtresT.type.add(type);
+          return _filtrer();
+        }
+        case 'consommable': {
+          _basculerOnglet('consommables');
+          const champ = document.getElementById('conso-recherche');
+          champ.value = _consoRecherche = _consommables.find(c => c.id === id).description;
+          return _rendreConsommables();
+        }
+      }
+    });
+  }
+
   function _filtrerProfils(source) {
     const { type, desig, chantier, lieu, dispo, classe, origine, fournisseur } = _filtresP;
     const texte = _val('p-recherche').toLowerCase().trim();
     return source.filter(b => {
-      if (_filtreEnAttente) {
-        const aDemande = _demandes.some(d => d.id_barre === b.id);
-        if (b.statut !== 'en_attente' && !aDemande) return false;
-      }
       if (type.size       && !type.has(b.section_type))             return false;
       if (desig.size      && !desig.has(b.designation))             return false;
       if (chantier.size   && !chantier.has(b.chantier_affectation)) return false;
@@ -662,7 +1441,7 @@ const Stock = (() => {
       if (origine.size    && !origine.has(b.chantier_origine))      return false;
       if (fournisseur.size && !fournisseur.has(b.fournisseur))      return false;
       if (texte) {
-        const h = [b.section_type, b.designation, b.chantier_origine,
+        const h = [b.section_type, b.designation, `${b.section_type}${b.designation}`, b.classe_acier, b.chantier_origine, _labelChantier(b.chantier_affectation),
           b.lieu_stockage, b.commentaire, b.id].join(' ').toLowerCase();
         if (!h.includes(texte)) return false;
       }
@@ -674,10 +1453,6 @@ const Stock = (() => {
     const { type, classe, epaisseur, chantier, lieu, dispo } = _filtresT;
     const texte = _val('t-recherche').toLowerCase().trim();
     return source.filter(b => {
-      if (_filtreEnAttente) {
-        const aDemande = _demandes.some(d => d.id_barre === b.id);
-        if (b.statut !== 'en_attente' && !aDemande) return false;
-      }
       if (type.size      && !type.has(b.type_tole))                return false;
       if (classe.size    && !classe.has(b.classe_acier))           return false;
       if (epaisseur.size && !epaisseur.has(String(b.epaisseur_mm))) return false;
@@ -685,8 +1460,8 @@ const Stock = (() => {
       if (lieu.size      && !lieu.has(b.lieu_stockage))            return false;
       if (dispo.size     && !dispo.has(_statutAffiche(b)))         return false;
       if (texte) {
-        const h = [b.epaisseur_mm, b.largeur_mm, b.longueur_mm,
-          b.type_tole, b.ref_commande,
+        const h = [`${b.epaisseur_mm} mm`, _LABEL_TYPE_TOLE[b.type_tole], b.epaisseur_mm, b.largeur_mm, b.longueur_mm, `${b.largeur_mm}x${b.longueur_mm}`,
+          b.type_tole, b.classe_acier, b.ref_commande, _labelChantier(b.chantier_affectation),
           b.chantier_origine, b.lieu_stockage, b.commentaire, b.id].join(' ').toLowerCase();
         if (!h.includes(texte)) return false;
       }
@@ -787,7 +1562,8 @@ const Stock = (() => {
     if (!zone) return;
 
     let html;
-    if (_onglet === 'profils')            html = _htmlProfils(data);
+    if (_telephone.matches) html = _onglet === 'archivees' ? _htmlArchivesTel(data) : _htmlFiches(data);
+    else if (_onglet === 'profils')       html = _htmlProfils(data);
     else if (_onglet === 'toles')         html = _htmlToles(data);
     else if (_archivesTab === 'profils')  html = _htmlArchiveesProfils(data);
     else                                  html = _htmlArchiveesToles(data);
@@ -813,14 +1589,14 @@ const Stock = (() => {
     const admin = Auth.hasRight('can_validate');
     const modif = Auth.hasRight('can_edit');
     const vis   = _chargerColsVis();
-    const nbCols = COLS_PROFILS.filter(c => vis[c.key]).length + (modif ? 1 : 0); // +check si modif
+    const cols = _colonnes(COLS_PROFILS, vis, 'profil');
+    const nbCols = cols.length + (modif ? 1 : 0); // +check si modif
 
-    let h = `<table class="table-profils${modif ? '' : ' no-check'}"><thead><tr>`;
+    let h = `${_enteteTableau(data)}<table class="table-profils${modif ? '' : ' no-check'}"><thead><tr>`;
     if (modif) {
       h += '<th class="col-p-check"><input type="checkbox" id="chk-select-all-profils" title="Tout sélectionner"></th>';
     }
-    COLS_PROFILS.forEach(c => {
-      if (!vis[c.key]) return;
+    cols.forEach(c => {
       const cls   = `col-p-${c.key}`;
       const actif = c.tri && _tri.col === c.tri;
       const ind   = actif ? (_tri.ordre === 'asc' ? '▲' : '▼') : '⇅';
@@ -850,7 +1626,7 @@ const Stock = (() => {
         filtre = `<button type="button" class="th-filtre-btn${nL ? ' th-filtre-actif' : ''}" data-filtre="p-lieu">${_e(lblL)}</button>`;
       } else if (c.key === 'classe') {
         const setCl = _filtresP.classe; const nCl = setCl.size;
-        const lblCl = nCl === 0 ? '— classe —' : nCl === 1 ? [...setCl][0] : `${nCl} ✓`;
+        const lblCl = nCl === 0 ? '— nuance —' : nCl === 1 ? [...setCl][0] : `${nCl} ✓`;
         filtre = `<button type="button" class="th-filtre-btn${nCl ? ' th-filtre-actif' : ''}" data-filtre="p-classe">${_e(lblCl)}</button>`;
       } else if (c.key === 'origine') {
         const setOr = _filtresP.origine; const nOr = setOr.size;
@@ -868,22 +1644,21 @@ const Stock = (() => {
     if (!data.length) {
       h += `<tr><td colspan="${nbCols}" class="vide">Aucun profilé ne correspond aux filtres.</td></tr>`;
     } else {
-      data.forEach(b => {
+      h += _corpsTableau(data, nbCols, (b, pair) => {
         const attente  = b.statut === 'en_attente';
         const selectee = modif && _selectionIds.has(b.id);
-        let rowClass = '';
+        let rowClass = pair ? 'pair' : '';
         if (selectee) rowClass = 'ligne-selectee';
         else if (attente) rowClass = 'ligne-attente';
-        h += `<tr${rowClass ? ` class="${rowClass}"` : ''} data-id="${_e(b.id)}">`;
+        let h = `<tr${rowClass ? ` class="${rowClass}"` : ''} data-id="${_e(b.id)}">`;
         if (modif) {
           h += `<td class="col-p-check" onclick="event.stopPropagation()"><input type="checkbox" class="chk-barre" data-id="${_e(b.id)}"${selectee ? ' checked' : ''}></td>`;
         }
-        COLS_PROFILS.forEach(c => {
-          if (!vis[c.key]) return;
+        cols.forEach(c => {
           const ed = modif && COLS_EDITABLES_PROFIL.has(c.key);
           h += `<td class="col-p-${c.key}${ed ? ' cell-editable' : ''}"${ed ? ` data-field="${c.key}"` : ''}>${_cellProfil(c.key, b)}</td>`;
         });
-        h += '</tr>';
+        return h + '</tr>';
       });
     }
 
@@ -900,10 +1675,10 @@ const Stock = (() => {
       case 'designation':
         return `${_e(b.designation)}<button class="btn-inline" onclick="Stock.ouvrirFicheSection('${_e(b.section_type)}','${_e(b.designation)}')" title="Fiche section">🔍</button>`;
       case 'longueur':
-        return b.longueur_m.toFixed(2);
+        return b.longueur_m.toFixed(2).replace('.', ',');
       case 'poids': {
         const p = _poidsEffectifProfil(b);
-        return p > 0 ? p.toFixed(1) : '—';
+        return p > 0 ? p.toFixed(1).replace('.', ',') : '—';
       }
       case 'classe':
         return b.classe_acier
@@ -933,6 +1708,16 @@ const Stock = (() => {
         return '—';
     }
   }
+
+  /** Archives sur téléphone : une ligne par sortie, réunies par jour. */
+  function _htmlArchivesTel(data) {
+    if (!data.length) return '<div class="fiches"><p class="fiches-vide">Aucune sortie ne correspond.</p></div>';
+    const tole = _archivesTab === 'toles', toutes = CalculsFiche.archives(data), max = _archivesMax;
+    return `<div class="fiches archives">${CalculsAdmin.parJour(toutes.slice(0, max)).map(j => `<h3>${j.titre}</h3><section class="groupe">${j.lignes.map(l =>
+      `<div class="fiche"><button type="button" data-fiche="${_e(l.id)}"><strong>${_e(_nomFiche(l.b))}</strong><span>${_e(l.chantier || l.b.motif_archive || 'Sans chantier')}<small>${_e([l.id, tole ? `${l.b.largeur_mm}×${l.b.longueur_mm}` : ''].filter(Boolean).join(' · '))}</small></span><em>${tole ? CalculsFiche.tolees(l.q) : CalculsFiche.metres(l.q)}</em></button></div>`).join('')}</section>`).join('')}
+      ${toutes.length > max ? '<button type="button" class="ch-bouton ad-large" data-archives-suite>Voir les sorties plus anciennes</button>' : ''}</div>`;
+  }
+  let _archivesMax = 60;
 
   /**
    * Génère le HTML du tableau des profilés archivés
@@ -964,19 +1749,19 @@ const Stock = (() => {
     } else {
       data.forEach(b => {
         const poidsEff  = _poidsEffectifProfil(b);
-        const dateLabel = _fmtDate(b.date_modif || b.date_ajout);
+        const dateLabel = _fmtDate(CalculsFiche.dateSortie(b));
         const chantier  = _labelChantier(b.chantier_affectation) || '—';
         h += `<tr data-id="${_e(b.id)}">
           <td class="td-id"><span class="chip-id">${_e(b.id)}</span></td>
           <td><strong>${_e(b.section_type || '—')}</strong></td>
           <td>${_e(b.designation || '—')}</td>
-          <td>${typeof b.longueur_m === 'number' ? b.longueur_m.toFixed(2) + ' m' : '—'}</td>
-          <td>${poidsEff > 0 ? poidsEff.toFixed(1) : '—'}</td>
+          <td>${typeof b.longueur_m === 'number' ? b.longueur_m.toFixed(2).replace('.', ',') + ' m' : '—'}</td>
+          <td>${poidsEff > 0 ? poidsEff.toFixed(1).replace('.', ',') : '—'}</td>
           <td>${_e(b.lieu_stockage || '—')}</td>
           <td>${dateLabel}</td>
           <td>${_e(chantier)}</td>
           <td class="td-actions">
-            <button class="btn-historique" onclick="Stock.ouvrirHistoriqueBarre('${_e(b.id)}')" title="Historique">📋</button>
+            <button class="btn-historique" onclick="Stock.ouvrirHistorique('${_e(b.id)}')" title="Historique">📋</button>
             ${admin ? `<button class="btn-ligne btn-supprimer-def" onclick="Stock.ouvrirSuppressionDefinitive('${_e(b.id)}')" title="Supprimer définitivement">🗑</button>` : ''}
           </td>
         </tr>`;
@@ -1019,7 +1804,7 @@ const Stock = (() => {
         const surf     = _surfaceTole(b);
         const surfTot  = surf * (b.quantite || 1);
         const poidsU   = b.poids_unitaire_kg || 0;
-        const dateLabel = _fmtDate(b.date_modif || b.date_ajout);
+        const dateLabel = _fmtDate(CalculsFiche.dateSortie(b));
         const chantier = _labelChantier(b.chantier_affectation) || '—';
         h += `<tr data-id="${_e(b.id)}">
           <td class="td-id"><span class="chip-id">${_e(b.id)}</span></td>
@@ -1027,13 +1812,13 @@ const Stock = (() => {
           <td><strong>${b.epaisseur_mm} mm</strong></td>
           <td>${b.largeur_mm} × ${b.longueur_mm} mm</td>
           <td>${b.quantite ?? 0} pièce${(b.quantite ?? 0) > 1 ? 's' : ''}</td>
-          <td>${surfTot > 0 ? surfTot.toFixed(2) + ' m²' : '—'}</td>
-          <td>${poidsU > 0 ? (b.poids_total_kg || poidsU).toFixed(1) : '—'}</td>
+          <td>${surfTot > 0 ? surfTot.toFixed(2).replace('.', ',') + ' m²' : '—'}</td>
+          <td>${poidsU > 0 ? (b.poids_total_kg || poidsU).toFixed(1).replace('.', ',') : '—'}</td>
           <td>${_e(b.lieu_stockage || '—')}</td>
           <td>${dateLabel}</td>
           <td>${_e(chantier)}</td>
           <td class="td-actions">
-            <button class="btn-historique" onclick="Stock.ouvrirHistoriqueTole('${_e(b.id)}')" title="Historique">📋</button>
+            <button class="btn-historique" onclick="Stock.ouvrirHistorique('${_e(b.id)}')" title="Historique">📋</button>
             ${admin ? `<button class="btn-ligne btn-supprimer-def" onclick="Stock.ouvrirSuppressionDefinitive('${_e(b.id)}')" title="Supprimer définitivement">🗑</button>` : ''}
           </td>
         </tr>`;
@@ -1057,20 +1842,8 @@ const Stock = (() => {
     return (t.largeur_mm / 1000) * (t.longueur_mm / 1000);
   }
 
-  /**
-   * Calcule la surface totale (m²) restante par épaisseur pour l'alerte.
-   * Le seuil est lu depuis _seuils (localStorage), pas depuis les tôles.
-   * Retourne un Map<epaisseur_mm, { surface, seuil }>
-   */
-  function _surfacesParEpaisseur() {
-    const map = new Map();
-    (_data?.barres || []).forEach(b => {
-      if (b.categorie !== 'tole' || b.statut === 'archivee') return;
-      const ep = b.epaisseur_mm;
-      if (!map.has(ep)) map.set(ep, { surface: 0, seuil: _seuils[ep] || 0 });
-      map.get(ep).surface += _surfaceTole(b) * (b.quantite || 1);
-    });
-    return map;
+  function _tolesSousSeuil() {
+    return CalculsStock.tolesSousSeuil(_data.barres.filter(b => b.categorie === 'tole'), _seuils);
   }
 
   const COLS_EDITABLES_TOLE = new Set(['epaisseur', 'quantite', 'lieu', 'dispo']);
@@ -1089,11 +1862,11 @@ const Stock = (() => {
       case 'dimensions':
         return `${t.largeur_mm} × ${t.longueur_mm} mm`;
       case 'surf_unit':
-        return surf > 0 ? `<span style="color:#555">${surf.toFixed(2)} m²</span>` : '—';
+        return surf > 0 ? `<span style="color:#555">${surf.toFixed(2).replace('.', ',')} m²</span>` : '—';
       case 'quantite':
         return `${t.quantite} pièce${t.quantite > 1 ? 's' : ''}`;
       case 'surf_tot':
-        return surf > 0 ? `<span style="color:#555">${(surf * (t.quantite || 1)).toFixed(2)} m²</span>` : '—';
+        return surf > 0 ? `<span style="color:#555">${(surf * (t.quantite || 1)).toFixed(2).replace('.', ',')} m²</span>` : '—';
       case 'poids': {
         const u = t.poids_unitaire_kg != null ? Math.ceil(t.poids_unitaire_kg) : null;
         const tot = t.poids_total_kg  != null ? Math.ceil(t.poids_total_kg)    : null;
@@ -1124,10 +1897,10 @@ const Stock = (() => {
     const admin = Auth.hasRight('can_validate');
     const modif = Auth.hasRight('can_edit');
     const vis   = _chargerColsVisToles();
-    const colsVis = COLS_TOLES.filter(c => vis[c.key]);
+    const colsVis = _colonnes(COLS_TOLES, vis, 'tole');
     const nbCols  = colsVis.length + (modif ? 1 : 0); // +check si modif
 
-    let h = `<table class="table-toles${modif ? '' : ' no-check'}"><thead><tr>`;
+    let h = `${_enteteTableau(data)}<table class="table-toles${modif ? '' : ' no-check'}"><thead><tr>`;
     if (modif) h += '<th class="col-t-check"><input type="checkbox" id="chk-select-all-toles" title="Tout sélectionner"></th>';
     colsVis.forEach(c => {
       const actif  = _tri.col === c.tri;
@@ -1143,7 +1916,7 @@ const Stock = (() => {
         filtre = `<button type="button" class="th-filtre-btn${n ? ' th-filtre-actif' : ''}" data-filtre="t-type">${_e(lbl)}</button>`;
       } else if (c.key === 'classe') {
         const setCl = _filtresT.classe; const nCl = setCl.size;
-        const lblCl = nCl === 0 ? '— classe —' : nCl === 1 ? [...setCl][0] : `${nCl} ✓`;
+        const lblCl = nCl === 0 ? '— nuance —' : nCl === 1 ? [...setCl][0] : `${nCl} ✓`;
         filtre = `<button type="button" class="th-filtre-btn${nCl ? ' th-filtre-actif' : ''}" data-filtre="t-classe">${_e(lblCl)}</button>`;
       } else if (c.key === 'epaisseur') {
         const setE = _filtresT.epaisseur; const nE = setE.size;
@@ -1183,12 +1956,12 @@ const Stock = (() => {
     if (!data.length) {
       h += `<tr><td colspan="${nbCols + 1}" class="vide">Aucune tôle ne correspond aux filtres.</td></tr>`;
     } else {
-      data.forEach(t => {
+      h += _corpsTableau(data, nbCols, (t, pair) => {
         const attente    = t.statut === 'en_attente';
-        const stockBas   = !attente && _epSousSeuil.has(`${t.type_tole || '?'}|${t.epaisseur_mm}`);
-        const rowClass   = attente ? 'ligne-attente' : stockBas ? 'ligne-stock-bas' : t.is_chute ? 'ligne-chute' : '';
+        const stockBas   = !_parGroupe && !attente && _epSousSeuil.has(`${t.type_tole || '?'}|${t.epaisseur_mm}`);
+        const rowClass   = attente ? 'ligne-attente' : stockBas ? 'ligne-stock-bas' : t.is_chute ? 'ligne-chute' : pair ? 'pair' : '';
         const selectee = modif && _selectionIds.has(t.id);
-        h += `<tr${rowClass || selectee ? ` class="${[rowClass, selectee ? 'ligne-selectee' : ''].filter(Boolean).join(' ')}"` : ''} data-id="${_e(t.id)}">`;
+        let h = `<tr${rowClass || selectee ? ` class="${[rowClass, selectee ? 'ligne-selectee' : ''].filter(Boolean).join(' ')}"` : ''} data-id="${_e(t.id)}">`;
         if (modif) h += `<td class="col-t-check" onclick="event.stopPropagation()"><input type="checkbox" class="chk-barre" data-id="${_e(t.id)}"${selectee ? ' checked' : ''}></td>`;
         colsVis.forEach(c => {
           const editable = modif && COLS_EDITABLES_TOLE.has(c.key);
@@ -1196,8 +1969,8 @@ const Stock = (() => {
           const dataField = editable ? ` data-field="${c.key}"` : '';
           h += `<td class="${cls}"${dataField}>${_cellTole(c.key, t, modif)}</td>`;
         });
-        h += `</tr>`;
-      });
+        return h + '</tr>';
+      }, t => _epSousSeuil.has(`${t.type_tole || '?'}|${t.epaisseur_mm}`));
     }
 
     return h + '</tbody></table>';
@@ -1217,16 +1990,7 @@ const Stock = (() => {
 
   /** Génère tous les emplacements d'un rack (ex. "Rack 1 - B4").
    *  Rack avec nb_allees=0 → zone plate : retourne juste [rack.nom]. */
-  function _lieuxDuRack(rack) {
-    if (!rack.nb_allees || !rack.nb_etages) return [rack.nom];
-    const lieux = [];
-    for (let a = 0; a < rack.nb_allees; a++) {
-      for (let e = 1; e <= rack.nb_etages; e++) {
-        lieux.push(`${rack.nom} - ${_labelAllee(a)}${e}`);
-      }
-    }
-    return lieux;
-  }
+  const _lieuxDuRack = CalculsStock.lieuxDuRack;
 
   /** Recalcule _lieux depuis _racks et retourne le tableau */
   function _majLieux() {
@@ -1430,925 +2194,59 @@ const Stock = (() => {
   }
 
   async function _chargerSortiesToles() {
-    if (!_synSortiesDebut || !_synSortiesFin) return;
+    const periode = `${_synSortiesDebut}|${_synSortiesFin}`;
+    let lignes = [];
     _synSortiesChargement = true;
     try {
       const { debut, finExclusive } = CalculsStock.bornesPeriode(_synSortiesDebut, _synSortiesFin);
-      const rows = await window.SB.lireSortiesToles(debut, finExclusive);
-      _synSortiesCache = rows || [];
+      lignes = await window.SB.lireSortiesToles(debut, finExclusive) || [];
     } catch(e) {
       console.error('[Stock] Erreur chargement sorties tôles :', e);
-      _synSortiesCache = [];
       _notif('Impossible de charger les sorties', 'erreur');
-    } finally {
-      _synSortiesChargement = false;
-      if (_synTab === 'sorties') _rendreSynthese();
     }
+    _synSortiesChargement = false;
+    if (periode === `${_synSortiesDebut}|${_synSortiesFin}`) _synSortiesCache = lignes;   // sinon la période a changé : on relit
+    if (_onglet === 'synthese' && _synTab === 'toles') _rendreSynthese();
+  }
+
+  /* ── Suivi → Profilés et Tôles (js/suivi.js) ─────────────────────── */
+
+  function _monterSuivi() {
+    Suivi.monter({
+      barres: () => _data.barres, nom: _nomGroupe, chantier: nom => _labelChantier(nom) || nom, typeTole: t => _LABEL_TYPE_TOLE[t] || t || 'Sans type',
+      kg: b => b.categorie === 'profil' ? _poidsEffectifProfil(b) : b.poids_total_kg || 0,
+      seuils: () => _seuils, tolesBasses: _tolesSousSeuil,
+      periode(debut, fin) {
+        if (debut && (debut !== _synSortiesDebut || fin !== _synSortiesFin)) { _synSortiesDebut = debut; _synSortiesFin = fin; _synSortiesCache = null; }
+        return [_synSortiesDebut, _synSortiesFin];
+      },
+      sortiesToles() {
+        if (!_synSortiesCache) { if (!_synSortiesChargement) _chargerSortiesToles(); return null; }
+        return CalculsStock.regrouperSorties(_synSortiesCache, _data.barres.filter(b => b.categorie === 'tole')).chantiers.flatMap(c => c.lignes);
+      },
+      voir(type, filtres) {
+        const sets = type === 'profil' ? _filtresP : _filtresT;
+        _basculerOnglet(type === 'profil' ? 'profils' : 'toles');
+        Object.entries(filtres).forEach(([cle, v]) => { sets[cle].clear(); if (v) sets[cle].add(v); });
+        _filtrer();
+      },
+      imprimerStock(type, tout) {
+        if (type === 'profil') { _synProfilsTous = tout; _imprimerSynProfils(); } else { _synTolesTous = tout; _imprimerSynToles(); }
+      },
+      imprimerSorties: _imprimerSortiesToles,
+    });
   }
 
   function _rendreSynthese() {
     const zone = document.getElementById('zone-synthese');
     if (!zone || !_data) return;
-
-    // S'assurer que le toolbar statique est visible (peut être caché au premier chargement)
-    const tsyn = document.getElementById('toolbar-synthese');
-    if (tsyn) tsyn.style.display = '';
-
-    const barres = _data.barres || [];
-
-    // Segmentation
-    const profilsDispo    = barres.filter(b => b.categorie === 'profil' && b.statut === 'valide' && b.disponibilite === 'disponible');
-    const profilsAffectes = barres.filter(b => b.categorie === 'profil' && b.statut === 'valide' && b.disponibilite === 'affecte');
-    const profilsAttente  = barres.filter(b => b.categorie === 'profil' && b.statut === 'en_attente');
-    const tolesDispo      = barres.filter(b => b.categorie === 'tole'   && b.statut === 'valide' && b.disponibilite === 'disponible');
-    const tolesAffectees  = barres.filter(b => b.categorie === 'tole'   && b.statut === 'valide' && b.disponibilite === 'affecte');
-    const tolesAttente    = barres.filter(b => b.categorie === 'tole'   && b.statut === 'en_attente');
-
-    // Métriques globales
-    const mlDispo      = profilsDispo.reduce((s, b)    => s + (b.longueur_m     || 0), 0);
-    const mlAffectes   = profilsAffectes.reduce((s, b) => s + (b.longueur_m     || 0), 0);
-    const mlAttente    = profilsAttente.reduce((s, b)  => s + (b.longueur_m     || 0), 0);
-    const poidsProfils = profilsDispo.reduce((s, b)    => s + _poidsEffectifProfil(b), 0);
-    const poidsToles   = tolesDispo.reduce((s, b)      => s + (b.poids_total_kg || 0), 0);
-    const nbAttente    = profilsAttente.length + tolesAttente.length;
-
-    // Formatage français
-    const fmt  = (n, d = 1) => n.toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d });
-    const fmtT = (kg)       => kg >= 1000 ? `${fmt(kg / 1000)} t` : `${fmt(kg, 0)} kg`;
-
-    // ── Contenu sous-onglet Profilés ──────────────────────────────
-    const _contenuProfils = () => {
-      const sourceType = _synProfilsTous
-        ? [...profilsDispo, ...profilsAffectes]
-        : profilsDispo;
-      const parType = {};
-      sourceType.forEach(b => {
-        const t = b.section_type || '?';
-        const d = b.designation  || '?';
-        if (!parType[t]) parType[t] = { nb: 0, ml: 0, poids: 0, desigs: {} };
-        parType[t].nb++;
-        parType[t].ml    += b.longueur_m || 0;
-        parType[t].poids += _poidsEffectifProfil(b);
-        if (!parType[t].desigs[d]) parType[t].desigs[d] = { nb: 0, ml: 0, poids: 0 };
-        parType[t].desigs[d].nb++;
-        parType[t].desigs[d].ml    += b.longueur_m || 0;
-        parType[t].desigs[d].poids += _poidsEffectifProfil(b);
-      });
-      const lignesType = Object.entries(parType).sort((a, b) => b[1].ml - a[1].ml);
-      const mlMax = lignesType.length ? lignesType[0][1].ml : 1;
-
-      const mlAffectes   = profilsAffectes.reduce((s, b) => s + (b.longueur_m || 0), 0);
-      const mlAttente    = profilsAttente.reduce((s, b)  => s + (b.longueur_m || 0), 0);
-      const mlTotal      = mlDispo + mlAffectes + mlAttente;
-      const poidsAffectes = profilsAffectes.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-      const poidsAttente  = profilsAttente.reduce((s, b)  => s + _poidsEffectifProfil(b), 0);
-      const poidsTotal    = poidsProfils + poidsAffectes + poidsAttente;
-      const nbTotal       = profilsDispo.length + profilsAffectes.length + profilsAttente.length;
-
-      const cartes = `
-        <div class="syn-kpi k-vert syn-kpi-table" style="margin-bottom:16px">
-          <table class="syn-kpi-inner">
-            <thead><tr>
-              <th></th>
-              <th>Barres</th><th>Métrage</th><th>Poids</th>
-            </tr></thead>
-            <tbody>
-              <tr>
-                <td><span class="syn-dot s-vert"></span> <span class="syn-lien" data-syn-action="voir-dispo" data-syn-onglet="profils" data-syn-dispo="disponible">Disponible →</span></td>
-                <td><strong>${profilsDispo.length}</strong></td>
-                <td>${fmt(mlDispo)} m</td>
-                <td>${fmtT(poidsProfils)}</td>
-              </tr>
-              <tr>
-                <td><span class="syn-dot s-rouge"></span> <span class="syn-lien" data-syn-action="voir-dispo" data-syn-onglet="profils" data-syn-dispo="affecte">Affecté →</span></td>
-                <td><strong>${profilsAffectes.length}</strong></td>
-                <td>${fmt(mlAffectes)} m</td>
-                <td>${fmtT(poidsAffectes)}</td>
-              </tr>
-              <tr class="syn-kpi-inner-total">
-                <td>Total</td>
-                <td><strong>${nbTotal}</strong></td>
-                <td>${fmt(mlTotal)} m</td>
-                <td>${fmtT(poidsTotal)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>`;
-
-      const rowsType = lignesType.map(([type, d]) => {
-        const pct = Math.round((d.ml / mlMax) * 100);
-        const sousLignes = Object.entries(d.desigs)
-          .sort((a, b) => b[1].ml - a[1].ml)
-          .map(([desig, sd]) => `
-            <tr class="syn-sous-ligne" data-syn-parent="${_e(type)}"
-                data-syn-action="voir-desig" data-syn-type="${_e(type)}" data-syn-desig="${_e(desig)}"
-                style="display:none" title="Filtrer ${_e(type)} ${_e(desig)}">
-              <td class="syn-sous-cell">
-                <span class="syn-sous-indent">└</span>
-                ${_e(type)} <strong>${_e(desig)}</strong>
-              </td>
-              <td class="r syn-sous-val">${sd.nb}</td>
-              <td class="r syn-sous-val">${fmt(sd.ml)} m</td>
-              <td class="r syn-sous-val">${fmtT(sd.poids)}</td>
-            </tr>`).join('');
-        return `<tr class="syn-type-row">
-          <td>
-            <span class="syn-toggle-icon" data-syn-action="toggle-type" data-syn-type-group="${_e(type)}">▶</span>
-            <span class="syn-type-chip" data-syn-action="voir-type" data-syn-type="${_e(type)}" title="Voir ${_e(type)} dans le stock">${_e(type)}</span>
-          </td>
-          <td class="r">${d.nb}</td>
-          <td class="r">${fmt(d.ml)} m</td>
-          <td class="r">${fmtT(d.poids)}</td>
-        </tr>${sousLignes}`;
-      }).join('');
-
-      const nbTotal2   = sourceType.length;
-      const mlTotal2   = sourceType.reduce((s, b) => s + (b.longueur_m || 0), 0);
-      const poidsTotal2 = sourceType.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-      const totalRow = lignesType.length > 1 ? `<tr class="syn-total">
-        <td>Total</td><td class="r">${nbTotal2}</td>
-        <td class="r">${fmt(mlTotal2)} m</td><td class="r">${fmtT(poidsTotal2)}</td>
-      </tr>` : '';
-
-      const scopeLabel = _synProfilsTous ? 'Tous' : 'Disponibles';
-      return `
-        ${cartes}
-        <div class="syn-card syn-card-tbl">
-          <div class="syn-table-title-row"><div style="display:flex;align-items:center;gap:6px;padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;font-weight:bold;color:#444">
-            <span class="syn-scope-btn" data-syn-action="toggle-all-types"
-                  id="syn-btn-expand-all" title="Déployer ou réduire tous les types">▼ Déployer</span>
-            <span class="syn-scope-btn" data-syn-action="toggle-profils-scope"
-                  title="Basculer le périmètre">${scopeLabel} ▾</span>
-            <span class="syn-scope-btn" data-syn-action="print-syn-profils"
-                  title="Imprimer la synthèse profilés">📄 PDF</span>
-          </div></div>
-          <table class="syn-table" style="width:100%;table-layout:fixed">
-            <colgroup>
-              <col>
-              <col style="width:58px">
-              <col style="width:88px">
-              <col style="width:78px">
-            </colgroup>
-            <thead>
-              <tr>
-                <th style="white-space:nowrap;overflow:hidden">Type</th>
-                <th class="r" style="white-space:nowrap">Barres</th>
-                <th class="r" style="white-space:nowrap">ML</th>
-                <th class="r" style="white-space:nowrap">Poids</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsType || `<tr><td colspan="4" style="color:#aaa;text-align:center;padding:14px">Aucun profilé ${_synProfilsTous ? '' : 'disponible'}</td></tr>`}
-              ${totalRow}
-            </tbody>
-          </table>
-        </div>`;
-    };
-
-    // ── Contenu sous-onglet Tôles ─────────────────────────────────
-    const _contenuToles = () => {
-      const tolesActives  = barres.filter(b => b.categorie === 'tole' && b.statut !== 'archivee');
-      const _sommeQte     = arr => arr.reduce((s, b) => s + (b.quantite || 1), 0);
-      const surfaceDispo  = tolesDispo.reduce((s, b) => s + _surfaceTole(b) * (b.quantite || 1), 0);
-      const surfaceAfft   = tolesAffectees.reduce((s, b) => s + _surfaceTole(b) * (b.quantite || 1), 0);
-      const poidsTolesTot = tolesDispo.reduce((s, b) => s + (b.poids_total_kg || 0), 0);
-      const pAfft         = tolesAffectees.reduce((s, b) => s + (b.poids_total_kg || 0), 0);
-      const nbToleDispo   = _sommeQte(tolesDispo);
-      const nbToleAfft    = _sommeQte(tolesAffectees);
-      const nbTolTotal    = nbToleDispo + nbToleAfft + _sommeQte(tolesAttente);
-
-      const canEdit = Auth.hasRight('can_validate');
-
-      // Grouper par type_tole → épaisseur (périmètre selon scope)
-      const sourceToles = _synTolesTous ? tolesActives : tolesDispo;
-      const scopeLabelT = _synTolesTous ? 'Tous' : 'Disponibles';
-      const parType = {};
-      sourceToles.forEach(b => {
-        const ty  = b.type_tole || '?';
-        const ep  = b.epaisseur_mm || '?';
-        const qte = b.quantite || 1;
-        if (!parType[ty]) parType[ty] = { nb: 0, surface: 0, poids: 0, eps: {} };
-        parType[ty].nb += qte;
-        parType[ty].surface += _surfaceTole(b) * qte;
-        parType[ty].poids   += b.poids_total_kg || 0;
-        if (!parType[ty].eps[ep]) parType[ty].eps[ep] = { nb: 0, surface: 0, poids: 0 };
-        parType[ty].eps[ep].nb += qte;
-        parType[ty].eps[ep].surface += _surfaceTole(b) * qte;
-        parType[ty].eps[ep].poids   += b.poids_total_kg || 0;
-      });
-      const lignesType = Object.entries(parType).sort((a, b) => b[1].surface - a[1].surface);
-      const surfMax = lignesType.length ? lignesType[0][1].surface : 1;
-
-      const rowsType = lignesType.map(([type, d]) => {
-        const pct = Math.round((d.surface / surfMax) * 100);
-        const epsEntries = Object.entries(d.eps).sort((a, b) => parseFloat(a[0]) - parseFloat(b[0]));
-        const typeHasAlert = epsEntries.some(([ep, sd]) => {
-          const s = _seuils[ep] || 0;
-          return s > 0 && sd.surface < s;
-        });
-        const sousLignes = epsEntries.map(([ep, sd]) => {
-          const seuil  = _seuils[ep] || 0;
-          const alerte = seuil > 0 && sd.surface < seuil;
-          const alertIcon = seuil > 0
-            ? (alerte
-              ? `<span title="Sous le seuil (${fmt(seuil)} m²)" style="color:#c0392b;font-weight:700;margin-left:4px">⚠</span>`
-              : `<span title="Au-dessus du seuil (${fmt(seuil)} m²)" style="color:var(--vert);margin-left:4px">✓</span>`)
-            : '';
-          const seuilInput = canEdit
-            ? `<div style="margin-top:3px;white-space:nowrap">
-                <input type="number" class="syn-seuil-input" data-ep="${_e(String(ep))}"
-                       value="${seuil > 0 ? seuil : ''}" min="0" step="0.1" placeholder="seuil…"
-                       title="Seuil d'alerte pour ${ep} mm (en m²)"
-                       onclick="event.stopPropagation()"
-                       style="width:54px;padding:1px 3px;border:1px solid #ddd;border-radius:3px;font-size:10px;text-align:right"> m²
-              </div>`
-            : '';
-          return `
-            <tr class="syn-sous-ligne${alerte ? ' ligne-stock-bas' : ''}" data-syn-parent="${_e(type)}"
-                data-syn-action="voir-tole-ep" data-syn-type="${_e(type)}" data-syn-ep="${_e(String(ep))}"
-                style="display:none" title="Filtrer ${_LABEL_TYPE_TOLE[type] || type} ${_e(String(ep))} mm">
-              <td class="syn-sous-cell">
-                <span class="syn-sous-indent">└</span>
-                ${_e(String(ep))} mm
-              </td>
-              <td class="r syn-sous-val">${sd.nb}</td>
-              <td class="r syn-sous-val" style="vertical-align:top">
-                ${fmt(sd.surface)} m²${alertIcon}
-                ${seuilInput}
-              </td>
-              <td class="r syn-sous-val">${fmtT(sd.poids)}</td>
-            </tr>`;
-        }).join('');
-        return `<tr class="syn-type-row">
-          <td>
-            <span class="syn-toggle-icon" data-syn-action="toggle-type" data-syn-type-group="${_e(type)}">▶</span>
-            <span class="chip-tole ${_CLASSE_TYPE_TOLE[type] || ''}" style="cursor:pointer"
-                  data-syn-action="voir-type" data-syn-onglet="toles" data-syn-type="${_e(type)}"
-                  title="Voir ${_LABEL_TYPE_TOLE[type] || _e(type)} dans le stock">${_LABEL_TYPE_TOLE[type] || _e(type)}</span>
-          </td>
-          <td class="r">${d.nb}</td>
-          <td class="r">${fmt(d.surface)} m²${typeHasAlert ? ' <span style="color:#c0392b;font-weight:700">⚠</span>' : ''}</td>
-          <td class="r">${fmtT(d.poids)}</td>
-        </tr>${sousLignes}`;
-      }).join('');
-
-      const surfTot  = sourceToles.reduce((s, b) => s + _surfaceTole(b) * (b.quantite || 1), 0);
-      const poidsTot = sourceToles.reduce((s, b) => s + (b.poids_total_kg || 0), 0);
-      const nbTot    = sourceToles.reduce((s, b) => s + (b.quantite || 1), 0);
-      const totalRow = lignesType.length > 1 ? `<tr class="syn-total">
-        <td>Total</td>
-        <td class="r">${nbTot}</td>
-        <td class="r">${fmt(surfTot)} m²</td>
-        <td class="r">${fmtT(poidsTot)}</td>
-      </tr>` : '';
-
-      // Bannière réappro — par combinaison type+épaisseur (chaque type est indépendant)
-      const basStock = [];
-      lignesType.forEach(([type, d]) => {
-        Object.entries(d.eps).forEach(([ep, sd]) => {
-          const seuil = _seuils[ep] || 0;
-          if (seuil > 0 && sd.surface < seuil) basStock.push({ type, ep, surface: sd.surface, seuil });
-        });
-      });
-      basStock.sort((a, b) => parseFloat(a.ep) - parseFloat(b.ep) || a.type.localeCompare(b.type, 'fr'));
-      const reapproHtml = basStock.length ? `
-        <div class="syn-reappro">
-          <div class="syn-reappro-titre">⚠ À réapprovisionner — ${basStock.length} référence${basStock.length > 1 ? 's' : ''} sous le seuil</div>
-          <table class="hist-table" style="margin:0;width:100%;table-layout:fixed">
-            <colgroup>
-              <col style="width:60px">
-              <col style="width:50px">
-              <col style="width:auto">
-              <col style="width:auto">
-              <col style="width:auto">
-            </colgroup>
-            <thead><tr><th>Type</th><th>Ép.</th><th>Stock</th><th>Seuil</th><th>Manque</th></tr></thead>
-            <tbody>${basStock.map(({ type, ep, surface, seuil }) => `<tr>
-                <td>${_badgeTypeTole(type)}</td>
-                <td><strong>${_e(String(ep))} mm</strong></td>
-                <td>${fmt(surface)} m²</td>
-                <td>${fmt(seuil)} m²</td>
-                <td style="color:#c0392b;font-weight:600">−${fmt(seuil - surface)} m²</td>
-              </tr>`).join('')}</tbody>
-          </table>
-        </div>` : '';
-
-      return `${reapproHtml}
-        <div class="syn-kpi k-vert syn-kpi-table" style="margin-bottom:16px">
-          <table class="syn-kpi-inner">
-            <thead><tr>
-              <th></th>
-              <th>Tôles</th><th>Surface</th><th>Poids</th>
-            </tr></thead>
-            <tbody>
-              <tr>
-                <td><span class="syn-dot s-vert"></span> <span class="syn-lien" data-syn-action="voir-dispo" data-syn-onglet="toles" data-syn-dispo="disponible">Disponible →</span></td>
-                <td><strong>${nbToleDispo}</strong></td>
-                <td>${fmt(surfaceDispo)} m²</td>
-                <td>${fmtT(poidsTolesTot)}</td>
-              </tr>
-              <tr>
-                <td><span class="syn-dot s-rouge"></span> <span class="syn-lien" data-syn-action="voir-dispo" data-syn-onglet="toles" data-syn-dispo="affecte">Affecté →</span></td>
-                <td><strong>${nbToleAfft}</strong></td>
-                <td>${fmt(surfaceAfft)} m²</td>
-                <td>${fmtT(pAfft)}</td>
-              </tr>
-              <tr class="syn-kpi-inner-total">
-                <td>Total</td>
-                <td><strong>${nbTolTotal}</strong></td>
-                <td>${fmt(surfaceDispo + surfaceAfft)} m²</td>
-                <td>${fmtT(poidsTolesTot + pAfft)}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <div class="syn-card syn-card-tbl">
-          <div class="syn-table-title-row"><div style="display:flex;align-items:center;gap:6px;padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;font-weight:bold;color:#444">
-            <span class="syn-scope-btn" data-syn-action="toggle-all-types"
-                  title="Déployer ou réduire tous les types">▼ Déployer</span>
-            <span class="syn-scope-btn" data-syn-action="toggle-toles-scope"
-                  title="Basculer le périmètre">${scopeLabelT} ▾</span>
-            <span class="syn-scope-btn" data-syn-action="print-syn-toles"
-                  title="Imprimer la synthèse tôles">📄 PDF</span>
-          </div></div>
-          <table class="syn-table" style="width:100%;table-layout:fixed">
-            <colgroup>
-              <col>
-              <col style="width:58px">
-              <col style="width:88px">
-              <col style="width:78px">
-            </colgroup>
-            <thead>
-              <tr>
-                <th style="white-space:nowrap;overflow:hidden">Type</th>
-                <th class="r" style="white-space:nowrap">Tôles</th>
-                <th class="r" style="white-space:nowrap">Surface</th>
-                <th class="r" style="white-space:nowrap">Poids</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rowsType || '<tr><td colspan="4" style="color:#aaa;text-align:center;padding:14px">Aucune tôle active</td></tr>'}
-              ${totalRow}
-            </tbody>
-          </table>
-        </div>`;
-    };
-
-    // ── Contenu onglet Bilan chantiers ────────────────────────────
-    const _contenuBilan = () => {
-      // ── Sources de données ────────────────────────────────────────
-      const profils   = barres.filter(b => b.categorie === 'profil');
-      const pAff      = profils.filter(b => b.statut === 'valide' && b.disponibilite === 'affecte' && b.chantier_affectation);
-      const pArc      = profils.filter(b => b.statut === 'archivee' && b.chantier_affectation);
-
-      const toles     = barres.filter(b => b.categorie === 'tole');
-      const tAff      = toles.filter(b => b.statut === 'valide' && b.disponibilite === 'affecte' && b.chantier_affectation);
-      const tArc      = toles.filter(b => b.statut === 'archivee' && b.chantier_affectation);
-
-      const _surfTole = b => _surfaceTole(b) * (b.quantite || 1);
-      const _poidsTole = b => b.poids_total_kg || 0;
-
-      // Tous les chantiers présents (union profils + tôles)
-      const tousChantiers = [...new Set([
-        ...pAff.map(b => b.chantier_affectation),
-        ...pArc.map(b => b.chantier_affectation),
-        ...tAff.map(b => b.chantier_affectation),
-        ...tArc.map(b => b.chantier_affectation),
-      ])].sort((a, b) => {
-        const ca = _chantiers.find(c => c.nom === a);
-        const cb = _chantiers.find(c => c.nom === b);
-        return (ca?.numero_affaire || a).localeCompare(cb?.numero_affaire || b, 'fr', { numeric: true });
-      });
-
-      if (_bilanChantier) {
-        // ── Vue détail d'un chantier ──────────────────────────────
-        const chPAff = pAff.filter(b => b.chantier_affectation === _bilanChantier);
-        const chPArc = pArc.filter(b => b.chantier_affectation === _bilanChantier);
-        const chTAff = tAff.filter(b => b.chantier_affectation === _bilanChantier);
-        const chTArc = tArc.filter(b => b.chantier_affectation === _bilanChantier);
-
-        // Chutes issues de ce chantier encore disponibles en stock
-        const chutes = barres.filter(b =>
-          b.categorie === 'tole' && b.is_chute &&
-          b.statut !== 'archivee' && b.chantier_affectation === _bilanChantier
-        );
-
-        const mlAff      = chPAff.reduce((s, b) => s + (b.longueur_m || 0), 0);
-        const mlArc      = chPArc.reduce((s, b) => s + (b.longueur_m || 0), 0);
-        const surfAff    = chTAff.reduce((s, b) => s + _surfTole(b), 0);
-        const surfArc    = chTArc.reduce((s, b) => s + _surfTole(b), 0);
-        const poidsPAff  = chPAff.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-        const poidsPArc  = chPArc.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-        const poidsTAff  = chTAff.reduce((s, b) => s + _poidsTole(b), 0);
-        const poidsTArc  = chTArc.reduce((s, b) => s + _poidsTole(b), 0);
-        const poidsP     = poidsPAff + poidsPArc;
-        const poidsT     = poidsTAff + poidsTArc;
-
-        const chObj = _chantiers.find(c => c.nom === _bilanChantier);
-        const titre = chObj ? [chObj.numero_affaire, chObj.ville, chObj.nom].filter(Boolean).join(' — ') : _bilanChantier;
-
-        // ── Tableau profilés (type → désignation → barres) ───────────
-        const nilD = '<span class=bilan-nil>—</span>';
-        const parType = {};
-        const accP = (list, sfx) => list.forEach(b => {
-          const t = b.section_type || '?', d = b.designation || '?';
-          if (!parType[t]) parType[t] = {};
-          if (!parType[t][d]) parType[t][d] = { mlAff:0, poidsAff:0, mlArc:0, poidsArc:0, barsAff:[], barsArc:[] };
-          parType[t][d][`ml${sfx}`]    += b.longueur_m || 0;
-          parType[t][d][`poids${sfx}`] += _poidsEffectifProfil(b);
-          parType[t][d][`bars${sfx}`].push(b);
-        });
-        accP(chPAff, 'Aff'); accP(chPArc, 'Arc');
-
-        const profilRows = Object.entries(parType).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([type, desigs]) => {
-          const desigEntries = Object.entries(desigs).sort((a, b) => a[0].localeCompare(b[0], 'fr'));
-          const tot = desigEntries.reduce((a, [, d]) => {
-            a.mlArc += d.mlArc; a.poidsArc += d.poidsArc;
-            a.mlAff += d.mlAff; a.poidsAff += d.poidsAff; return a;
-          }, { mlArc:0, poidsArc:0, mlAff:0, poidsAff:0 });
-
-          const desigRows = desigEntries.map(([desig, d]) => {
-            const barRows = [...d.barsArc, ...d.barsAff]
-              .sort((a, b) => a.id.localeCompare(b.id, 'fr', { numeric: true }))
-              .map(b => {
-                const isAff = b.statut !== 'archivee';
-                const ml = b.longueur_m || 0;
-                const po = _poidsEffectifProfil(b);
-                return `<tr class="bilan-bar-row${isAff ? ' bilan-bar-aff' : ''}" data-syn-action="voir-barre-bilan" data-barre-id="${_e(b.id)}" data-barre-cat="profil" style="cursor:pointer" title="Voir la fiche">
-                  <td class="bilan-bar-cell"><span class="bilan-bar-id">${_e(b.id)}</span></td>
-                  <td class="r">${!isAff ? fmt(ml)+' m' : nilD}</td>
-                  <td class="r">${!isAff ? fmtT(po) : nilD}</td>
-                  <td class="r bilan-aff-cell">${isAff ? fmt(ml)+' m' : nilD}</td>
-                  <td class="r bilan-aff-cell">${isAff ? fmtT(po) : nilD}</td>
-                  <td class="r">${fmt(ml)} m</td>
-                  <td class="r bilan-poids">${fmtT(po)}</td>
-                </tr>`;
-              }).join('');
-            return `<tr class="bilan-desig-row">
-              <td class="bilan-desig-cell"><span class="bilan-indent">└</span>${_e(desig)}</td>
-              <td class="r">${d.mlArc > 0 ? fmt(d.mlArc)+' m' : nilD}</td>
-              <td class="r">${d.poidsArc > 0 ? fmtT(d.poidsArc) : nilD}</td>
-              <td class="r bilan-aff-cell">${d.mlAff > 0 ? fmt(d.mlAff)+' m' : nilD}</td>
-              <td class="r bilan-aff-cell">${d.poidsAff > 0 ? fmtT(d.poidsAff) : nilD}</td>
-              <td class="r"><strong>${fmt(d.mlAff + d.mlArc)} m</strong></td>
-              <td class="r bilan-poids">${fmtT(d.poidsAff + d.poidsArc)}</td>
-            </tr>${barRows}`;
-          }).join('');
-
-          return `<tr class="bilan-type-row">
-            <td><span class="syn-type-chip">${_e(type)}</span></td>
-            <td class="r">${tot.mlArc > 0 ? fmt(tot.mlArc)+' m' : nilD}</td>
-            <td class="r">${tot.poidsArc > 0 ? fmtT(tot.poidsArc) : nilD}</td>
-            <td class="r bilan-aff-cell">${tot.mlAff > 0 ? fmt(tot.mlAff)+' m' : nilD}</td>
-            <td class="r bilan-aff-cell">${tot.poidsAff > 0 ? fmtT(tot.poidsAff) : nilD}</td>
-            <td class="r"><strong>${fmt(tot.mlAff + tot.mlArc)} m</strong></td>
-            <td class="r bilan-poids">${fmtT(tot.poidsAff + tot.poidsArc)}</td>
-          </tr>${desigRows}`;
-        }).join('');
-
-        // ── Tableau tôles (type_tole → épaisseur → tôles individuelles) ─
-        const parToleTy = {};
-        const accT = (list, sfx) => list.forEach(b => {
-          const ty = b.type_tole || '?';
-          const ep = b.epaisseur_mm ?? '?';
-          if (!parToleTy[ty]) parToleTy[ty] = {};
-          if (!parToleTy[ty][ep]) parToleTy[ty][ep] = { surfAff:0, poidsAff:0, surfArc:0, poidsArc:0, barsAff:[], barsArc:[] };
-          parToleTy[ty][ep][`surf${sfx}`]  += _surfTole(b);
-          parToleTy[ty][ep][`poids${sfx}`] += _poidsTole(b);
-          parToleTy[ty][ep][`bars${sfx}`].push(b);
-        });
-        accT(chTAff, 'Aff'); accT(chTArc, 'Arc');
-
-        const toleRows = Object.entries(parToleTy)
-          .sort((a, b) => a[0].localeCompare(b[0], 'fr'))
-          .map(([ty, epMap]) => {
-            const epEntries = Object.entries(epMap).sort((a, b) => parseFloat(a[0]) - parseFloat(b[0]));
-            const totTy = epEntries.reduce((acc, [, d]) => {
-              acc.surfArc += d.surfArc; acc.poidsArc += d.poidsArc;
-              acc.surfAff += d.surfAff; acc.poidsAff += d.poidsAff; return acc;
-            }, { surfArc:0, poidsArc:0, surfAff:0, poidsAff:0 });
-
-            const epRows = epEntries.map(([ep, d]) => {
-              const barRows = [...d.barsArc, ...d.barsAff]
-                .sort((a, b) => a.id.localeCompare(b.id, 'fr', { numeric: true }))
-                .map(b => {
-                  const isAff = b.statut !== 'archivee';
-                  const su = _surfTole(b);
-                  const po = _poidsTole(b);
-                  const dims = b.largeur_mm && b.longueur_mm ? `${b.largeur_mm}×${b.longueur_mm} mm` : '';
-                  return `<tr class="bilan-bar-row${isAff ? ' bilan-bar-aff' : ''}" data-syn-action="voir-barre-bilan" data-barre-id="${_e(b.id)}" data-barre-cat="tole" style="cursor:pointer" title="Voir la fiche">
-                    <td class="bilan-bar-cell"><span class="bilan-bar-id">${_e(b.id)}</span>${dims ? ` <span style="color:#aaa;font-size:10px">${dims}</span>` : ''}</td>
-                    <td class="r">${!isAff ? fmt(su)+' m²' : nilD}</td>
-                    <td class="r">${!isAff ? fmtT(po) : nilD}</td>
-                    <td class="r bilan-aff-cell">${isAff ? fmt(su)+' m²' : nilD}</td>
-                    <td class="r bilan-aff-cell">${isAff ? fmtT(po) : nilD}</td>
-                    <td class="r">${fmt(su)} m²</td>
-                    <td class="r bilan-poids">${fmtT(po)}</td>
-                  </tr>`;
-                }).join('');
-              return `<tr class="bilan-desig-row">
-                <td class="bilan-desig-cell"><span class="bilan-indent">└</span>${_e(String(ep))} mm</td>
-                <td class="r">${d.surfArc > 0 ? fmt(d.surfArc)+' m²' : nilD}</td>
-                <td class="r">${d.poidsArc > 0 ? fmtT(d.poidsArc) : nilD}</td>
-                <td class="r bilan-aff-cell">${d.surfAff > 0 ? fmt(d.surfAff)+' m²' : nilD}</td>
-                <td class="r bilan-aff-cell">${d.poidsAff > 0 ? fmtT(d.poidsAff) : nilD}</td>
-                <td class="r"><strong>${fmt(d.surfAff + d.surfArc)} m²</strong></td>
-                <td class="r bilan-poids">${fmtT(d.poidsAff + d.poidsArc)}</td>
-              </tr>${barRows}`;
-            }).join('');
-
-            return `<tr class="bilan-type-row">
-              <td>${_badgeTypeTole(ty)}</td>
-              <td class="r">${totTy.surfArc > 0 ? fmt(totTy.surfArc)+' m²' : nilD}</td>
-              <td class="r">${totTy.poidsArc > 0 ? fmtT(totTy.poidsArc) : nilD}</td>
-              <td class="r bilan-aff-cell">${totTy.surfAff > 0 ? fmt(totTy.surfAff)+' m²' : nilD}</td>
-              <td class="r bilan-aff-cell">${totTy.poidsAff > 0 ? fmtT(totTy.poidsAff) : nilD}</td>
-              <td class="r"><strong>${fmt(totTy.surfAff + totTy.surfArc)} m²</strong></td>
-              <td class="r bilan-poids">${fmtT(totTy.poidsAff + totTy.poidsArc)}</td>
-            </tr>${epRows}`;
-          }).join('');
-
-        const hasP = chPAff.length + chPArc.length > 0;
-        const hasT = chTAff.length + chTArc.length > 0;
-
-        return `
-          <div class="bilan-retour" style="margin-bottom:12px">
-            <span class="syn-lien" data-syn-action="retour-bilan">← Tous les chantiers</span>
-          </div>
-          <div class="syn-card syn-card-tbl" style="margin-bottom:16px">
-            <table class="syn-table">
-              <thead>
-                <tr class="syn-table-title-row"><th colspan="11">${_e(titre)}<span class="syn-scope-btn" data-syn-action="export-bilan-pdf" title="Exporter en PDF" style="margin-left:8px">📄 PDF</span></th></tr>
-                <tr class="bilan-group-hdr">
-                  <th colspan="2" class="r bilan-grp-sep">Profilés utilisés</th>
-                  <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Profilés affectés</th>
-                  <th colspan="2" class="r bilan-grp-sep">Tôles utilisées</th>
-                  <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Tôles affectées</th>
-                  <th class="r">Utilisé</th>
-                  <th class="r bilan-th-aff">Stock</th>
-                  <th class="r">Total</th>
-                </tr>
-                <tr class="bilan-group-hdr">
-                  <th class="r">ML</th><th class="r bilan-grp-sep">Poids</th>
-                  <th class="r bilan-th-aff">ML</th><th class="r bilan-th-aff bilan-grp-sep">Poids</th>
-                  <th class="r">m²</th><th class="r bilan-grp-sep">Poids</th>
-                  <th class="r bilan-th-aff">m²</th><th class="r bilan-th-aff bilan-grp-sep">Poids</th>
-                  <th class="r">Poids</th>
-                  <th class="r bilan-th-aff">Poids</th>
-                  <th class="r">Poids</th>
-                </tr>
-              </thead>
-              <tbody><tr>
-                <td class="r">${mlArc > 0 ? fmt(mlArc) + ' m' : '<span class=bilan-nil>—</span>'}</td>
-                <td class="r bilan-grp-sep bilan-poids">${fmtT(poidsPArc)}</td>
-                <td class="r bilan-aff-cell">${mlAff > 0 ? fmt(mlAff) + ' m' : '<span class=bilan-nil>—</span>'}</td>
-                <td class="r bilan-aff-cell bilan-grp-sep">${fmtT(poidsPAff)}</td>
-                <td class="r">${surfArc > 0 ? fmt(surfArc) + ' m²' : '<span class=bilan-nil>—</span>'}</td>
-                <td class="r bilan-grp-sep bilan-poids">${fmtT(poidsTArc)}</td>
-                <td class="r bilan-aff-cell">${surfAff > 0 ? fmt(surfAff) + ' m²' : '<span class=bilan-nil>—</span>'}</td>
-                <td class="r bilan-aff-cell bilan-grp-sep">${fmtT(poidsTAff)}</td>
-                <td class="r bilan-poids">${fmtT(poidsP - poidsPAff + poidsT - poidsTAff)}</td>
-                <td class="r bilan-aff-cell">${fmtT(poidsPAff + poidsTAff)}</td>
-                <td class="r"><strong>${fmtT(poidsP + poidsT)}</strong></td>
-              </tr></tbody>
-            </table>
-          </div>
-          ${hasP ? `
-          <div class="syn-section-titre" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            Profilés
-            <span class="bilan-niv-btns">
-              <span class="bilan-niv-btn${_bilanNiveau==='desig'?' active':''}" data-syn-action="bilan-niveau" data-niveau="desig">Désignations</span><span class="bilan-niv-btn${_bilanNiveau==='barre'?' active':''}" data-syn-action="bilan-niveau" data-niveau="barre">Barres</span>
-            </span>
-          </div>
-          <div class="syn-card syn-card-tbl" style="margin-bottom:12px">
-            <table class="syn-table bilan-table-detail" data-niveau="${_bilanNiveau}">
-              <thead>
-                <tr class="bilan-group-hdr">
-                  <th rowspan="2">Désignation / ID</th>
-                  <th colspan="2" class="r bilan-grp-sep">Utilisés</th>
-                  <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Affectés (stock)</th>
-                  <th colspan="2" class="r">Total</th>
-                </tr>
-                <tr class="bilan-group-hdr">
-                  <th class="r">ML</th><th class="r bilan-grp-sep">Poids</th>
-                  <th class="r bilan-th-aff">ML</th><th class="r bilan-th-aff bilan-grp-sep">Poids</th>
-                  <th class="r">ML</th><th class="r">Poids</th>
-                </tr>
-              </thead>
-              <tbody>${profilRows || '<tr><td colspan="7" class="bilan-vide">—</td></tr>'}</tbody>
-              <tfoot><tr class="syn-total">
-                <td>Total</td>
-                <td class="r">${fmt(mlArc)} m</td>
-                <td class="r">${fmtT(poidsPArc)}</td>
-                <td class="r bilan-th-aff">${fmt(mlAff)} m</td>
-                <td class="r bilan-th-aff">${fmtT(poidsPAff)}</td>
-                <td class="r"><strong>${fmt(mlAff + mlArc)} m</strong></td>
-                <td class="r bilan-poids">${fmtT(poidsP)}</td>
-              </tr></tfoot>
-            </table>
-          </div>` : ''}
-          ${hasT ? `
-          <div class="syn-section-titre" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-            Tôles
-            <span class="bilan-niv-btns">
-              <span class="bilan-niv-btn${_bilanNiveau==='desig'?' active':''}" data-syn-action="bilan-niveau" data-niveau="desig">Épaisseurs</span><span class="bilan-niv-btn${_bilanNiveau==='barre'?' active':''}" data-syn-action="bilan-niveau" data-niveau="barre">Tôles</span>
-            </span>
-          </div>
-          <div class="syn-card syn-card-tbl">
-            <table class="syn-table bilan-table-detail" data-niveau="${_bilanNiveau}">
-              <thead>
-                <tr class="bilan-group-hdr">
-                  <th rowspan="2">Épaisseur / Type / ID</th>
-                  <th colspan="2" class="r bilan-grp-sep">Utilisées</th>
-                  <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Affectées (stock)</th>
-                  <th colspan="2" class="r">Total</th>
-                </tr>
-                <tr class="bilan-group-hdr">
-                  <th class="r">m²</th><th class="r bilan-grp-sep">Poids</th>
-                  <th class="r bilan-th-aff">m²</th><th class="r bilan-th-aff bilan-grp-sep">Poids</th>
-                  <th class="r">m²</th><th class="r">Poids</th>
-                </tr>
-              </thead>
-              <tbody>${toleRows || '<tr><td colspan="7" class="bilan-vide">—</td></tr>'}</tbody>
-              <tfoot><tr class="syn-total">
-                <td>Total</td>
-                <td class="r">${fmt(surfArc)} m²</td>
-                <td class="r">${fmtT(poidsTArc)}</td>
-                <td class="r bilan-th-aff">${fmt(surfAff)} m²</td>
-                <td class="r bilan-th-aff">${fmtT(poidsTAff)}</td>
-                <td class="r"><strong>${fmt(surfAff + surfArc)} m²</strong></td>
-                <td class="r bilan-poids">${fmtT(poidsT)}</td>
-              </tr></tfoot>
-            </table>
-          </div>` : ''}
-          ${chutes.length ? `
-          <div class="syn-section-titre" style="margin-top:14px;color:#27ae60">Chutes réutilisables (${chutes.length})</div>
-          <div class="syn-card syn-card-tbl">
-            <table class="syn-table">
-              <thead><tr><th>ID</th><th>Épaisseur / Type</th><th class="r">Dimensions</th><th class="r">Surface</th><th class="r">Lieu</th></tr></thead>
-              <tbody>${chutes.sort((a, b) => (a.epaisseur_mm - b.epaisseur_mm) || a.id.localeCompare(b.id)).map(c => `<tr>
-                <td style="font-family:monospace;font-size:12px">${_e(c.id)}</td>
-                <td>${_e(String(c.epaisseur_mm))} mm ${_badgeTypeTole(c.type_tole)}</td>
-                <td class="r" style="font-size:12px">${c.largeur_mm && c.longueur_mm ? `${c.largeur_mm}×${c.longueur_mm} mm` : '—'}</td>
-                <td class="r">${fmt(_surfaceTole(c))} m²</td>
-                <td style="font-size:12px">${_e(c.lieu_stockage || '—')}</td>
-              </tr>`).join('')}</tbody>
-            </table>
-          </div>` : ''}`;
-      }
-
-      // ── Vue d'ensemble tous chantiers ─────────────────────────────
-      const nil = '<span class=bilan-nil>—</span>';
-      const adminBilan = Auth.hasRight('can_validate');
-
-      // Calcul des stats par chantier (nécessaire avant le tri)
-      const chData = tousChantiers.map(ch => {
-        const chPa = pAff.filter(b => b.chantier_affectation === ch);
-        const chPr = pArc.filter(b => b.chantier_affectation === ch);
-        const chTa = tAff.filter(b => b.chantier_affectation === ch);
-        const chTr = tArc.filter(b => b.chantier_affectation === ch);
-        const mlUtil   = chPr.reduce((s, b) => s + (b.longueur_m || 0), 0);
-        const mlAff    = chPa.reduce((s, b) => s + (b.longueur_m || 0), 0);
-        const pProf    = chPr.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-        const pProfAff = chPa.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-        const surfUtil = chTr.reduce((s, b) => s + _surfTole(b), 0);
-        const surfAff  = chTa.reduce((s, b) => s + _surfTole(b), 0);
-        const pTole    = chTr.reduce((s, b) => s + _poidsTole(b), 0);
-        const pToleAff = chTa.reduce((s, b) => s + _poidsTole(b), 0);
-        const poidsUtil  = pProf + pTole;
-        const poidsStock = pProfAff + pToleAff;
-        const chObj = _chantiers.find(c => c.nom === ch);
-        const meta = chObj ? [chObj.numero_affaire, chObj.ville].filter(Boolean).join(' · ') : '';
-        return { ch, mlUtil, mlAff, pProf, pProfAff, surfUtil, surfAff, pTole, pToleAff, poidsUtil, poidsStock, meta };
-      });
-
-      // Tri
-      const { col: sCol, dir: sDir } = _bilanSort;
-      chData.sort((a, b) => {
-        let cmp = 0;
-        if      (sCol === 'chantier')        cmp = a.ch.localeCompare(b.ch, 'fr', { numeric: true });
-        else if (sCol === 'ml-util')         cmp = a.mlUtil - b.mlUtil;
-        else if (sCol === 'poids-prof-util') cmp = a.pProf - b.pProf;
-        else if (sCol === 'ml-aff')          cmp = a.mlAff - b.mlAff;
-        else if (sCol === 'poids-prof-aff')  cmp = a.pProfAff - b.pProfAff;
-        else if (sCol === 'surf-util')       cmp = a.surfUtil - b.surfUtil;
-        else if (sCol === 'poids-tole-util') cmp = a.pTole - b.pTole;
-        else if (sCol === 'surf-aff')        cmp = a.surfAff - b.surfAff;
-        else if (sCol === 'poids-tole-aff')  cmp = a.pToleAff - b.pToleAff;
-        else if (sCol === 'poids-util')      cmp = a.poidsUtil - b.poidsUtil;
-        else if (sCol === 'poids-stock')     cmp = a.poidsStock - b.poidsStock;
-        else if (sCol === 'poids-tot')       cmp = (a.poidsUtil + a.poidsStock) - (b.poidsUtil + b.poidsStock);
-        return sDir === 'asc' ? cmp : -cmp;
-      });
-
-      const si = c => ` <span class="bilan-sort-icon">${c === sCol ? (sDir === 'asc' ? '▲' : '▼') : '⇅'}</span>`;
-
-      const rows = chData.map(({ ch, mlUtil, mlAff, pProf, pProfAff, surfUtil, surfAff, pTole, pToleAff, poidsUtil, poidsStock, meta }) =>
-        `<tr class="${adminBilan ? 'bilan-ch-row' : ''}" data-bilan-ch="${_e(ch)}"
-            data-v="${mlUtil},${pProf},${mlAff},${pProfAff},${surfUtil},${pTole},${surfAff},${pToleAff}"
-            ${adminBilan ? `data-syn-action="voir-bilan-chantier" data-syn-chantier="${_e(ch)}" title="Voir le détail"` : ''}>
-          <td onclick="event.stopPropagation()" style="width:1px;text-align:center;padding:0 2px;white-space:nowrap">
-            <input type="checkbox" class="bilan-ch-check" data-ch="${_e(ch)}">
-          </td>
-          <td>${meta ? `<span class="bilan-meta">${_e(meta)}</span><br>` : ''}<strong>${_e(ch)}</strong></td>
-          <td class="r">${mlUtil  > 0 ? fmt(mlUtil)  + ' m'  : nil}</td>
-          <td class="r bilan-poids">${pProf    > 0 ? fmtT(pProf)    : nil}</td>
-          <td class="r bilan-aff-cell">${mlAff   > 0 ? fmt(mlAff)   + ' m'  : nil}</td>
-          <td class="r bilan-aff-cell">${pProfAff> 0 ? fmtT(pProfAff) : nil}</td>
-          <td class="r">${surfUtil > 0 ? fmt(surfUtil) + ' m²' : nil}</td>
-          <td class="r bilan-poids">${pTole    > 0 ? fmtT(pTole)    : nil}</td>
-          <td class="r bilan-aff-cell">${surfAff > 0 ? fmt(surfAff) + ' m²' : nil}</td>
-          <td class="r bilan-aff-cell">${pToleAff> 0 ? fmtT(pToleAff) : nil}</td>
-          <td class="r bilan-poids">${poidsUtil  > 0 ? fmtT(poidsUtil)  : nil}</td>
-          <td class="r bilan-aff-cell">${poidsStock > 0 ? fmtT(poidsStock) : nil}</td>
-          <td class="r"><strong>${fmtT(poidsUtil + poidsStock)}</strong></td>
-        </tr>`
-      ).join('');
-
-      // Totaux globaux
-      const totMlUtil   = pArc.reduce((s, b) => s + (b.longueur_m || 0), 0);
-      const totMlAff    = pAff.reduce((s, b) => s + (b.longueur_m || 0), 0);
-      const totPProf    = pArc.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-      const totPProfAff = pAff.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-      const totSurfUtil = tArc.reduce((s, b) => s + _surfTole(b), 0);
-      const totSurfAff  = tAff.reduce((s, b) => s + _surfTole(b), 0);
-      const totPTole    = tArc.reduce((s, b) => s + _poidsTole(b), 0);
-      const totPToleAff = tAff.reduce((s, b) => s + _poidsTole(b), 0);
-      const totPoidsUtil  = totPProf  + totPTole;
-      const totPoidsStock = totPProfAff + totPToleAff;
-      const totalRow = tousChantiers.length > 1 ? `<tr class="syn-total">
-        <td></td>
-        <td>Total (${tousChantiers.length} chantier${tousChantiers.length > 1 ? 's' : ''})</td>
-        <td class="r">${fmt(totMlUtil)} m</td>
-        <td class="r bilan-poids">${fmtT(totPProf)}</td>
-        <td class="r bilan-aff-cell">${fmt(totMlAff)} m</td>
-        <td class="r bilan-aff-cell">${fmtT(totPProfAff)}</td>
-        <td class="r">${fmt(totSurfUtil)} m²</td>
-        <td class="r bilan-poids">${fmtT(totPTole)}</td>
-        <td class="r bilan-aff-cell">${fmt(totSurfAff)} m²</td>
-        <td class="r bilan-aff-cell">${fmtT(totPToleAff)}</td>
-        <td class="r bilan-poids">${fmtT(totPoidsUtil)}</td>
-        <td class="r bilan-aff-cell">${fmtT(totPoidsStock)}</td>
-        <td class="r"><strong>${fmtT(totPoidsUtil + totPoidsStock)}</strong></td>
-      </tr>` : '';
-
-      return `
-        <div class="syn-card syn-card-tbl">
-          <div class="syn-table-title-row"><div style="display:flex;align-items:center;gap:6px;padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;font-weight:bold;color:#444">
-            Bilan chantiers
-            <span class="syn-scope-btn" data-syn-action="print-bilan-selection"
-                  title="Imprimer tous les chantiers ou la sélection cochée">📄 PDF</span>
-          </div></div>
-          <table class="syn-table">
-            <thead>
-              <tr class="bilan-group-hdr">
-                <th rowspan="2" style="width:1px;text-align:center;padding:0 2px;white-space:nowrap">
-                  <input type="checkbox" id="bilan-check-all" title="Tout sélectionner / désélectionner">
-                </th>
-                <th rowspan="2" class="bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="chantier">
-                  <div style="display:flex;align-items:center;gap:4px">
-                    Chantier${si('chantier')}
-                  </div>
-                  <button type="button" class="th-filtre-btn${_bilanFiltreSet.size > 0 ? ' th-filtre-actif' : ''}"
-                          data-filtre="bilan-chantier" data-syn-action="toggle-bilan-filtre"
-                          >${_bilanFiltreSet.size === 0 ? 'Tous' : `${_bilanFiltreSet.size} chantier${_bilanFiltreSet.size > 1 ? 's' : ''}`}</button>
-                </th>
-                <th colspan="2" class="r bilan-grp-sep">Profilés utilisés</th>
-                <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Profilés affectés</th>
-                <th colspan="2" class="r bilan-grp-sep">Tôles utilisées</th>
-                <th colspan="2" class="r bilan-th-aff bilan-grp-sep">Tôles affectées</th>
-                <th colspan="3" class="r">Total poids</th>
-              </tr>
-              <tr class="bilan-group-hdr">
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="ml-util">ML${si('ml-util')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-prof-util">Poids${si('poids-prof-util')}</th>
-                <th class="r bilan-th-aff bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="ml-aff">ML${si('ml-aff')}</th>
-                <th class="r bilan-th-aff bilan-sort-th bilan-grp-sep" data-syn-action="bilan-sort" data-bilan-col="poids-prof-aff">Poids${si('poids-prof-aff')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="surf-util">m²${si('surf-util')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-tole-util">Poids${si('poids-tole-util')}</th>
-                <th class="r bilan-th-aff bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="surf-aff">m²${si('surf-aff')}</th>
-                <th class="r bilan-th-aff bilan-sort-th bilan-grp-sep" data-syn-action="bilan-sort" data-bilan-col="poids-tole-aff">Poids${si('poids-tole-aff')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-util">Utilisé${si('poids-util')}</th>
-                <th class="r bilan-th-aff bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-stock">Stock${si('poids-stock')}</th>
-                <th class="r bilan-sort-th" data-syn-action="bilan-sort" data-bilan-col="poids-tot">Total${si('poids-tot')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows || '<tr><td colspan="13" class="bilan-vide">Aucun profilé ou tôle affecté ou archivé</td></tr>'}
-              ${totalRow}
-            </tbody>
-          </table>
-        </div>`;
-    };
-
-    // ── Contenu sous-onglet Sorties tôles ──────────────────────────
-    const _contenuSorties = () => {
-      const today = new Date();
-      const premierDuMois = new Date(today.getFullYear(), today.getMonth(), 1);
-      if (!_synSortiesDebut) _synSortiesDebut = CalculsStock.dateLocale(premierDuMois);
-      if (!_synSortiesFin)   _synSortiesFin   = CalculsStock.dateLocale(today);
-
-      const toolbarHtml = `
-        <div class="syn-card" style="padding:10px 12px;margin-bottom:12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-          <label style="font-size:12px;color:#555">Du <input type="date" id="syn-sorties-debut" value="${_e(_synSortiesDebut)}" class="sel-filtre" style="width:140px"></label>
-          <label style="font-size:12px;color:#555">au <input type="date" id="syn-sorties-fin" value="${_e(_synSortiesFin)}" class="sel-filtre" style="width:140px"></label>
-          <button class="btn-action btn-gris" data-syn-action="rechercher-sorties">🔍 Rechercher</button>
-          <span class="syn-scope-btn" data-syn-action="print-syn-sorties" title="Imprimer les sorties de la période">📄 PDF</span>
-        </div>`;
-
-      if (_synSortiesCache === null || _synSortiesChargement) {
-        if (_synSortiesCache === null && !_synSortiesChargement) _chargerSortiesToles();
-        return toolbarHtml + `<div class="syn-card" style="padding:24px;text-align:center;color:#aaa;font-style:italic">Chargement des sorties…</div>`;
-      }
-
-      const { rowsHtml, recapHtml, resume } = _htmlSortiesToles();
-
-      return `
-        ${toolbarHtml}
-        <div class="syn-card syn-card-tbl">
-          <div style="padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;color:#888">
-            ${resume}
-          </div>
-          <table class="syn-table" style="width:100%">
-            <thead><tr>
-              <th>Date</th><th>Référence</th><th>Type</th><th class="r">Épaisseur</th><th>Dimensions</th>
-              <th class="r">Qté</th><th class="r">Poids</th><th>Opérateur</th>
-            </tr></thead>
-            <tbody>${rowsHtml}</tbody>
-          </table>
-        </div>
-        ${recapHtml ? `
-        <div class="syn-card syn-card-tbl" style="margin-top:12px;max-width:360px">
-          <div style="padding:7px 12px;background:#f7f7f7;border-bottom:1px solid #e8e8e8;font-size:12px;font-weight:bold;color:#444">Récapitulatif par épaisseur — tous chantiers</div>
-          <table class="syn-table" style="width:100%">
-            <thead><tr><th>Épaisseur</th><th class="r">Qté</th><th class="r">Poids</th></tr></thead>
-            <tbody>
-              ${recapHtml}
-            </tbody>
-          </table>
-        </div>` : ''}
-      `;
-    };
-
-    // ── Rendu final ───────────────────────────────────────────────
-    const adminSyn = Auth.hasRight('can_validate');
-    if (_synTab === 'bilan' && !adminSyn) _synTab = 'profils';
-
-    // Mettre à jour les boutons statiques du toolbar-synthese
-    document.querySelectorAll('#toolbar-synthese .sous-onglet-arc').forEach(btn => {
-      btn.classList.toggle('actif', btn.dataset.synTab === _synTab);
-    });
-    const btnBilan = document.getElementById('syn-btn-bilan');
-    if (btnBilan) btnBilan.style.display = adminSyn ? '' : 'none';
-
-    zone.innerHTML = `<div class="syn-page">${
-      _synTab === 'bilan'   ? _contenuBilan()   :
-      _synTab === 'profils' ? _contenuProfils() :
-      _synTab === 'sorties' ? _contenuSorties() : _contenuToles()
-    }</div>`;
-
-    if (_bilanFiltreSet.size > 0 && _synTab === 'bilan' && !_bilanChantier) _appliquerFiltreChBilan(zone);
+    document.getElementById('toolbar-synthese').style.display = '';
+    const gestion = Auth.hasRight('can_edit');
+    if (_synTab === 'chantiers' && !gestion) _synTab = 'profils';
+    document.getElementById('syn-btn-chantiers').style.display = gestion ? '' : 'none';
+    document.querySelectorAll('#toolbar-synthese .sous-onglet-arc').forEach(btn => btn.classList.toggle('actif', btn.dataset.synTab === _synTab));
+    if (_synTab === 'chantiers') Chantiers.rendre(zone); else Suivi.rendre(zone, _synTab === 'toles' ? 'tole' : 'profil');
   }
-
-  function _appliquerFiltreChBilan(zone) {
-    const allRows = [...zone.querySelectorAll('tr[data-bilan-ch]')];
-    const fmt  = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
-    const fmtT = CalculsStock.formatPoids;
-
-    let n = 0, totals = [0, 0, 0, 0, 0, 0, 0, 0];
-    allRows.forEach(tr => {
-      const ch  = tr.dataset.bilanCh || '';
-      const vis = _bilanFiltreSet.size === 0 || _bilanFiltreSet.has(ch);
-      tr.style.display = vis ? '' : 'none';
-      if (vis && tr.dataset.v) {
-        n++;
-        tr.dataset.v.split(',').forEach((v, i) => { totals[i] += parseFloat(v) || 0; });
-      }
-    });
-
-    const totRow = zone.querySelector('tr.syn-total');
-    if (!totRow) return;
-    if (n < 2) { totRow.style.display = 'none'; return; }
-    totRow.style.display = '';
-
-    const [mlU, pPr, mlA, pPA, sU, pTl, sA, pTA] = totals;
-    const pUtil  = pPr + pTl;
-    const pStock = pPA + pTA;
-    const cells  = totRow.querySelectorAll('td');
-    cells[1].textContent  = `Total (${n} chantier${n > 1 ? 's' : ''})`;
-    cells[2].textContent  = fmt(mlU) + ' m';
-    cells[3].textContent  = fmtT(pPr);
-    cells[4].textContent  = fmt(mlA) + ' m';
-    cells[5].textContent  = fmtT(pPA);
-    cells[6].textContent  = fmt(sU) + ' m²';
-    cells[7].textContent  = fmtT(pTl);
-    cells[8].textContent  = fmt(sA) + ' m²';
-    cells[9].textContent  = fmtT(pTA);
-    cells[10].textContent = fmtT(pUtil);
-    cells[11].textContent = fmtT(pStock);
-    cells[12].innerHTML   = `<strong>${fmtT(pUtil + pStock)}</strong>`;
-  }
-
 
   /* ──────────────────────────────────────────────────────────────
      IMPRESSION PDF SYNTHÈSES
@@ -2430,7 +2328,7 @@ const Stock = (() => {
 </style></head><body>
 <div class="hdr">
   <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Synthèse Profilés · ${perimetre}</div></div>
+  <div><div class="hdr-titre">Atelier Métallerie</div><div class="hdr-sous">Synthèse Profilés · ${perimetre}</div></div>
   <div>Imprimé le<br>${date}</div>
 </div>
 <h2>Récapitulatif</h2>
@@ -2533,7 +2431,7 @@ const Stock = (() => {
 </style></head><body>
 <div class="hdr">
   <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Synthèse Tôles</div></div>
+  <div><div class="hdr-titre">Atelier Métallerie</div><div class="hdr-sous">Synthèse Tôles</div></div>
   <div>Imprimé le<br>${date}</div>
 </div>
 <h2>Récapitulatif</h2>
@@ -2653,6 +2551,7 @@ const Stock = (() => {
           <td style="text-align:right;padding:3px 6px;color:#888">${fP(d.poidsUtil+d.poidsAff)}</td>
         </tr>`).join('');
 
+      const consos = _consommables.map(c => ({ ...c, nb: _consoMouvements.filter(m => m.consommable_id === c.id && m.type === 'consommation' && m.chantier === ch).reduce((t, m) => t + m.quantite, 0) })).filter(c => c.nb);
       const pageBreak = idx > 0 ? 'page-break-before:always;' : '';
       return `
         <div style="${pageBreak}padding-top:${idx>0?'16px':'0'}">
@@ -2727,7 +2626,13 @@ const Stock = (() => {
             </tr></thead>
             <tbody>${toleRows||'<tr><td colspan="7" style="text-align:center;color:#aaa;padding:6px">—</td></tr>'}</tbody>
           </table>` : ''}
-          ${!hasP && !hasT ? '<p style="color:#aaa;font-style:italic;font-size:11px">Aucune matière enregistrée pour ce chantier.</p>' : ''}
+          ${consos.length ? `
+          <div style="font-size:11px;font-weight:bold;margin:8px 0 4px;color:#444;text-transform:uppercase;letter-spacing:.5px">Consommables sortis</div>
+          <table style="width:100%;border-collapse:collapse;margin-bottom:10px;font-size:11px">
+            <thead><tr style="background:#f0f0f0"><th style="padding:4px 8px;text-align:left;border:1px solid #ddd">Désignation</th><th style="padding:4px 8px;text-align:left;border:1px solid #ddd">Référence</th><th style="padding:4px 6px;text-align:right;border:1px solid #ddd">Nombre</th></tr></thead>
+            <tbody>${consos.map(c => `<tr><td style="padding:3px 8px;border:1px solid #eee">${_e(c.description)}</td><td style="padding:3px 8px;border:1px solid #eee">${_e(c.reference || '—')}</td><td style="text-align:right;padding:3px 6px;border:1px solid #eee">${c.nb}</td></tr>`).join('')}</tbody>
+          </table>` : ''}
+          ${!hasP && !hasT && !consos.length ? '<p style="color:#aaa;font-style:italic;font-size:11px">Aucune matière enregistrée pour ce chantier.</p>' : ''}
         </div>`;
     }).join('<hr style="border:none;border-top:1px solid #ccc;margin:20px 0">');
 
@@ -2782,7 +2687,7 @@ const Stock = (() => {
 </style></head><body>
 <div class="hdr">
   <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Bilan consommation matière</div></div>
+  <div><div class="hdr-titre">Atelier Métallerie</div><div class="hdr-sous">Bilan consommation matière</div></div>
   <div>Imprimé le<br>${date}</div>
 </div>
 
@@ -2831,192 +2736,31 @@ ${sections}
   }
 
 
-  function _exporterBilanPDF() {
-    if (!_bilanChantier) return;
-    const logoUrl = new URL('../assets/Logo_LBF.png', window.location.href).href;
-
-    const barres    = _data.barres;
-    const profils   = barres.filter(b => b.categorie === 'profil');
-    const toles     = barres.filter(b => b.categorie === 'tole');
-    const surfTole  = b => _surfaceTole(b) * (b.quantite || 1);
-    const poidsTole = b => b.poids_total_kg || 0;
-    const f2   = v => (Math.round(v * 100) / 100).toFixed(2).replace('.', ',');
-    const fP   = CalculsStock.formatPoids;
-    const nilD = '—';
-
-    const ch    = _bilanChantier;
-    const chObj = _chantiers.find(c => c.nom === ch);
-    const titre = chObj ? [chObj.numero_affaire, chObj.ville, chObj.nom].filter(Boolean).join(' — ') : ch;
-
-    const pUtil = profils.filter(b => b.statut === 'archivee' && b.chantier_affectation === ch);
-    const pAff  = profils.filter(b => b.statut === 'valide' && b.disponibilite === 'affecte' && b.chantier_affectation === ch);
-    const tUtil = toles.filter(b   => b.statut === 'archivee' && b.chantier_affectation === ch);
-    const tAff  = toles.filter(b   => b.statut === 'valide' && b.disponibilite === 'affecte' && b.chantier_affectation === ch);
-
-    const mlUtil     = pUtil.reduce((s, b) => s + (b.longueur_m || 0), 0);
-    const mlAff      = pAff.reduce((s,  b) => s + (b.longueur_m || 0), 0);
-    const surfUtil   = tUtil.reduce((s, b) => s + surfTole(b), 0);
-    const surfAff    = tAff.reduce((s,  b) => s + surfTole(b), 0);
-    const poidsPUtil = pUtil.reduce((s, b) => s + _poidsEffectifProfil(b), 0);
-    const poidsPAff  = pAff.reduce((s,  b) => s + _poidsEffectifProfil(b), 0);
-    const poidsTUtil = tUtil.reduce((s, b) => s + poidsTole(b), 0);
-    const poidsTAff  = tAff.reduce((s,  b) => s + poidsTole(b), 0);
-    const hasP = pUtil.length + pAff.length > 0;
-    const hasT = tUtil.length + tAff.length > 0;
-
-    // Profilés par type → désignation
-    const parType = {};
-    const accP = (list, sfx) => list.forEach(b => {
-      const t = b.section_type || '?', d = b.designation || '?';
-      if (!parType[t]) parType[t] = {};
-      if (!parType[t][d]) parType[t][d] = { mlUtil:0, poidsUtil:0, mlAff:0, poidsAff:0 };
-      parType[t][d][`ml${sfx}`]    += b.longueur_m || 0;
-      parType[t][d][`poids${sfx}`] += _poidsEffectifProfil(b);
-    });
-    accP(pUtil, 'Util'); accP(pAff, 'Aff');
-
-    const profilRowsHtml = Object.entries(parType).sort((a, b) => a[0].localeCompare(b[0], 'fr')).map(([type, desigs]) => {
-      const de  = Object.entries(desigs).sort((a, b) => a[0].localeCompare(b[0], 'fr'));
-      const tot = de.reduce((a, [, d]) => { a.mlU += d.mlUtil; a.pU += d.poidsUtil; a.mlA += d.mlAff; a.pA += d.poidsAff; return a; }, {mlU:0,pU:0,mlA:0,pA:0});
-      return `<tr style="background:#f5f5f5;font-weight:bold">
-          <td colspan="7" style="padding:5px 8px">${_e(type)}
-            <span style="font-weight:normal;color:#888;font-size:11px;margin-left:8px">${f2(tot.mlU+tot.mlA)} m · ${fP(tot.pU+tot.pA)}</span>
-          </td></tr>` +
-        de.map(([desig, d]) => `<tr>
-          <td style="padding:4px 8px 4px 20px;font-size:12px;color:#555">└ ${_e(desig)}</td>
-          <td style="text-align:right;padding:4px 8px">${d.mlUtil>0?f2(d.mlUtil)+' m':nilD}</td>
-          <td style="text-align:right;padding:4px 8px;color:#888">${fP(d.poidsUtil)}</td>
-          <td style="text-align:right;padding:4px 8px;color:#2471a3">${d.mlAff>0?f2(d.mlAff)+' m':nilD}</td>
-          <td style="text-align:right;padding:4px 8px;color:#2471a3">${fP(d.poidsAff)}</td>
-          <td style="text-align:right;padding:4px 8px;font-weight:bold">${f2(d.mlUtil+d.mlAff)} m</td>
-          <td style="text-align:right;padding:4px 8px;color:#888">${fP(d.poidsUtil+d.poidsAff)}</td>
-        </tr>`).join('');
-    }).join('');
-
-    // Tôles par épaisseur → type_tole
-    const parEp = {};
-    const accT = (list, sfx) => list.forEach(b => {
-      const ep = b.epaisseur_mm ?? '?', ty = b.type_tole || '?';
-      const k  = `${ep}__${ty}`;
-      if (!parEp[k]) parEp[k] = { ep, ty, surfUtil:0, poidsUtil:0, surfAff:0, poidsAff:0 };
-      parEp[k][`surf${sfx}`]  += surfTole(b);
-      parEp[k][`poids${sfx}`] += poidsTole(b);
-    });
-    accT(tUtil, 'Util'); accT(tAff, 'Aff');
-
-    const toleRowsHtml = Object.values(parEp)
-      .sort((a, b) => (a.ep - b.ep) || a.ty.localeCompare(b.ty, 'fr'))
-      .map(d => `<tr>
-        <td style="padding:4px 8px;font-size:12px"><strong>${_e(String(d.ep))} mm</strong> ${_e(d.ty)}</td>
-        <td style="text-align:right;padding:4px 8px">${d.surfUtil>0?f2(d.surfUtil)+' m²':nilD}</td>
-        <td style="text-align:right;padding:4px 8px;color:#888">${fP(d.poidsUtil)}</td>
-        <td style="text-align:right;padding:4px 8px;color:#2471a3">${d.surfAff>0?f2(d.surfAff)+' m²':nilD}</td>
-        <td style="text-align:right;padding:4px 8px;color:#2471a3">${fP(d.poidsAff)}</td>
-        <td style="text-align:right;padding:4px 8px;font-weight:bold">${f2(d.surfUtil+d.surfAff)} m²</td>
-        <td style="text-align:right;padding:4px 8px;color:#888">${fP(d.poidsUtil+d.poidsAff)}</td>
-      </tr>`).join('');
-
-    const date = new Date().toLocaleString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-
-    const html = `<!DOCTYPE html>
-<html lang="fr"><head>
-<meta charset="utf-8">
-<title>Bilan — ${_e(titre)}</title>
-<style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body { font-family: Arial, sans-serif; font-size: 12px; color: #222; padding: 20px 28px; }
-  h1 { font-size: 16px; font-weight: bold; margin-bottom: 4px; }
-  .subtitle { color: #666; font-size: 11px; margin-bottom: 20px; }
-  h2 { font-size: 13px; font-weight: bold; margin: 16px 0 6px; border-bottom: 1px solid #ddd; padding-bottom: 3px; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
-  th { background: #f0f0f0; padding: 5px 8px; text-align: left; font-size: 11px; border: 1px solid #ddd; }
-  th.r { text-align: right; }
-  td { padding: 4px 8px; border: 1px solid #eee; vertical-align: middle; }
-  td.r { text-align: right; }
-  .kpi-total td { font-weight: bold; background: #f9f9f9; border-top: 2px solid #ccc; }
-  .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; border-bottom: 3px solid #d22323; padding-bottom: 10px; }
-  .header>div { flex: 1; }
-  .header>div:nth-child(2) { text-align: center; }
-  .hdr-titre { font-size: 15px; font-weight: bold; color: #222; }
-  .hdr-sous  { font-size: 11px; color: #666; margin-top: 2px; }
-  .date { font-size: 10px; color: #888; text-align: right; }
-  @media print { body { padding: 10px 16px; } @page { margin: 1cm; } }
-</style>
-</head><body>
-<div class="header">
-  <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Bilan de consommation</div></div>
-  <div class="date">Imprimé le<br>${date}</div>
-</div>
-
-<h1>${_e(titre)}</h1>
-<div class="subtitle">Bilan matière — profilés &amp; tôles</div>
-
-<h2>Résumé</h2>
-<table>
-  <thead>
-    <tr><th rowspan="2">Catégorie</th><th class="r" colspan="2">Utilisés</th><th class="r" colspan="2" style="background:#ddeaf8;color:#2471a3">Affectés (stock)</th><th class="r" rowspan="2">Total poids</th></tr>
-    <tr><th class="r">Métrage</th><th class="r">Poids</th><th class="r" style="background:#eef4fc;color:#2471a3">Métrage</th><th class="r" style="background:#eef4fc;color:#2471a3">Poids</th></tr>
-  </thead>
-  <tbody>
-    ${hasP ? `<tr><td>Profilés</td><td class="r">${f2(mlUtil)} m</td><td class="r">${fP(poidsPUtil)}</td><td class="r" style="color:#2471a3">${mlAff>0?f2(mlAff)+' m':nilD}</td><td class="r" style="color:#2471a3">${fP(poidsPAff)}</td><td class="r"></td></tr>` : ''}
-    ${hasT ? `<tr><td>Tôles</td><td class="r">${f2(surfUtil)} m²</td><td class="r">${fP(poidsTUtil)}</td><td class="r" style="color:#2471a3">${surfAff>0?f2(surfAff)+' m²':nilD}</td><td class="r" style="color:#2471a3">${fP(poidsTAff)}</td><td class="r"></td></tr>` : ''}
-    <tr class="kpi-total"><td>Total poids engagé</td><td class="r"></td><td class="r">${fP(poidsPUtil+poidsTUtil)}</td><td class="r"></td><td class="r" style="color:#2471a3">${fP(poidsPAff+poidsTAff)}</td><td class="r">${fP(poidsPUtil+poidsPAff+poidsTUtil+poidsTAff)}</td></tr>
-  </tbody>
-</table>
-
-${hasP ? `
-<h2>Profilés</h2>
-<table>
-  <thead><tr>
-    <th>Type / Désignation</th>
-    <th class="r">Util. ML</th><th class="r">Util. Poids</th>
-    <th class="r" style="background:#ddeaf8;color:#2471a3">Aff. ML</th><th class="r" style="background:#ddeaf8;color:#2471a3">Aff. Poids</th>
-    <th class="r">Total ML</th><th class="r">Total Poids</th>
-  </tr></thead>
-  <tbody>${profilRowsHtml || '<tr><td colspan="7" style="color:#aaa;text-align:center">—</td></tr>'}</tbody>
-</table>
-` : ''}
-
-${hasT ? `
-<h2>Tôles</h2>
-<table>
-  <thead><tr>
-    <th>Épaisseur / Type</th>
-    <th class="r">Util. m²</th><th class="r">Util. Poids</th>
-    <th class="r" style="background:#ddeaf8;color:#2471a3">Aff. m²</th><th class="r" style="background:#ddeaf8;color:#2471a3">Aff. Poids</th>
-    <th class="r">Total m²</th><th class="r">Total Poids</th>
-  </tr></thead>
-  <tbody>${toleRowsHtml || '<tr><td colspan="7" style="color:#aaa;text-align:center">—</td></tr>'}</tbody>
-</table>
-` : ''}
-
-<script>window.onload = function() { window.print(); }<\/script>
-</body>
-</html>`;
-
-    const win = window.open('', '_blank', 'width=900,height=700');
-    if (win) { win.document.write(html); win.document.close(); }
-    else _notif('Fenêtre bloquée — autorisez les pop-ups pour ce site', 'alerte');
-  }
-
-
-  /* ──────────────────────────────────────────────────────────────
-     ONGLETS
-     ────────────────────────────────────────────────────────────── */
-
-  function _basculerOnglet(onglet) {
+  function _basculerOnglet(onglet, garderMode = false) {
+    if (onglet === 'sortir' && !garderMode) Sortir.choisirMode('sortir');
     if (onglet === 'archivees' && !Auth.hasRight('can_validate')) return;
     const precedent = _onglet;
     _onglet = onglet;
     _tri    = { col: null, ordre: 'asc' };
 
-    _filtreEnAttente = false;
-    _majBadgeAttente();
+    _filtreAjouts = null;
+    if (!['profils', 'toles'].includes(onglet)) _filtreZone = null;
 
-    document.querySelectorAll('.sous-onglet').forEach(b => {
+    document.querySelectorAll('#section-stock .sous-onglet').forEach(b => {
       b.classList.toggle('actif', b.dataset.onglet === onglet);
     });
+    const entree = _entree(onglet);
+    document.body.dataset.entree = entree;
+    _guideOuvert = false;
+    if (onglet === 'accueil') _categorieAccueil = _familleAccueil = '';
+    if (['profils', 'toles', 'consommables'].includes(onglet)) _ongletStock = onglet;
+    Navigation.activer(entree);
+    const plus = document.querySelector('.plus-bouton');
+    plus.textContent = { plan: 'Plan', archivees: 'Sorties' }[onglet] || 'Plus';
+    plus.classList.toggle('actif', plus.textContent !== 'Plus');
+    document.getElementById('stock-tel').hidden = !_TYPES_ONGLET[onglet];
+    document.querySelectorAll('[data-relais]').forEach(b => { b.hidden = !document.getElementById(`btn-${b.dataset.relais}-${onglet}`); });
+    if (precedent !== onglet) document.querySelector('.zone-tableau').scrollTop = 0;
 
     const tpro = document.getElementById('toolbar-profils');
     const ttol = document.getElementById('toolbar-toles');
@@ -3035,11 +2779,18 @@ ${hasT ? `
     const zsyn  = document.getElementById('zone-synthese');
     const zplan = document.getElementById('zone-plan');
     const zcon  = document.getElementById('zone-consommables');
+    const estAcc  = onglet === 'accueil';
+    const zacc    = document.getElementById('zone-accueil');
+    if (zacc) zacc.hidden = !estAcc;
+    document.body.classList.toggle('sur-accueil', estAcc);
     const estSyn  = onglet === 'synthese';
     const estPlan = onglet === 'plan';
     const estCon  = onglet === 'consommables';
-    if (ztab)  ztab.style.display  = (estSyn || estPlan || estCon) ? 'none' : '';
-    if (zpied) zpied.style.display = (estSyn || estPlan || estCon) ? 'none' : '';
+    const estSor  = onglet === 'sortir';
+    document.getElementById('zone-sortir').hidden = !estSor;
+    const sansTableau = estAcc || estSyn || estPlan || estCon || estSor;
+    if (ztab)  ztab.style.display  = sansTableau ? 'none' : '';
+    if (zpied) zpied.style.display = sansTableau ? 'none' : '';
     if (zsyn)  zsyn.style.display  = estSyn  ? '' : 'none';
     if (zplan) zplan.style.display = estPlan ? '' : 'none';
     if (zcon)  zcon.style.display  = estCon  ? '' : 'none';
@@ -3050,9 +2801,10 @@ ${hasT ? `
 
     // Titre dynamique selon l'onglet
     const titres = {
+      accueil: 'Accueil — Stock LBF',
       profils: 'Stock Profilés — LBF', toles: 'Stock Tôles — LBF',
       archivees: 'Stock Archivées — LBF', synthese: 'Synthèse Stock — LBF',
-      plan: 'Plan stock — LBF', consommables: 'Consommables — LBF'
+      plan: 'Plan stock — LBF', consommables: 'Consommables — LBF', sortir: 'Sortir — LBF'
     };
     document.title = titres[onglet] || 'Stock — LBF';
 
@@ -3069,18 +2821,15 @@ ${hasT ? `
   }
 
   function _resetFiltres(onglet) {
+    _filtreAjouts = null;
     if (onglet === 'profils') {
       Object.values(_filtresP).forEach(s => s.clear());
       const el = document.getElementById('p-recherche');
       if (el) el.value = '';
-      _filtreEnAttente = false;
-      _majBadgeAttente();
     } else if (onglet === 'toles') {
       Object.values(_filtresT).forEach(s => s.clear());
       const el = document.getElementById('t-recherche');
       if (el) el.value = '';
-      _filtreEnAttente = false;
-      _majBadgeAttente();
     } else if (onglet === 'archivees') {
       ['a-type','a-desig','a-epaisseur','a-type-tole','a-chantier','a-recherche'].forEach(id => {
         const el = document.getElementById(id); if (el) el.value = '';
@@ -3093,18 +2842,6 @@ ${hasT ? `
       document.querySelectorAll('.conso-cat-btn').forEach(b => b.classList.toggle('actif', b.dataset.consoCat === ''));
     }
   }
-
-  function _majBadgeAttente() {
-    document.querySelectorAll('.badge-filtre-attente').forEach(badge => {
-      badge.style.display = _filtreEnAttente ? 'inline-flex' : 'none';
-    });
-  }
-
-  window._clearFiltreAttente = function() {
-    _filtreEnAttente = false;
-    _majBadgeAttente();
-    _filtrer();
-  };
 
   /* ──────────────────────────────────────────────────────────────
      PANNEAU FILTRE MULTI-VALEURS (checkbox dropdown)
@@ -3162,20 +2899,11 @@ ${hasT ? `
       case 't-lieu':
         return uniq(toles.filter(b => b.lieu_stockage).map(b => b.lieu_stockage))
           .map(v => ({ value: v, label: v }));
-      case 'bilan-chantier': {
-        const all = _data.barres || [];
-        const chs = [...new Set(all
-          .filter(b => b.chantier_affectation && (b.statut === 'archivee' || (b.statut === 'valide' && b.disponibilite === 'affecte')))
-          .map(b => b.chantier_affectation)
-        )].sort((a, b) => a.localeCompare(b, 'fr'));
-        return chs.map(v => ({ value: v, label: _labelChantier(v) }));
-      }
       default: return [];
     }
   }
 
   function _getSet(fid) {
-    if (fid === 'bilan-chantier') return _bilanFiltreSet;
     const sets = fid.startsWith('p-') ? _filtresP : _filtresT;
     return sets[fid.slice(2)] || new Set();
   }
@@ -3240,12 +2968,13 @@ ${hasT ? `
      ────────────────────────────────────────────────────────────── */
 
   function _majCompteur(nb, total) {
+    _nbAffiches = nb;
     const z = document.getElementById('stock-compteur');
     if (!z) return;
     let s;
     if (_onglet === 'profils')        s = ['profilé', 'profilés'];
     else if (_onglet === 'toles')     s = ['tôle', 'tôles'];
-    else                              s = ['barre archivée', 'barres archivées'];
+    else s = _archivesTab === 'toles' ? ['fiche de tôle archivée', 'fiches de tôles archivées'] : ['barre archivée', 'barres archivées'];
     z.textContent = nb === total
       ? `${nb} ${nb > 1 ? s[1] : s[0]}`
       : `${nb} ${nb > 1 ? s[1] : s[0]} affichées sur ${total}`;
@@ -3254,18 +2983,7 @@ ${hasT ? `
   function _majAlerteSeuil() {
     const badge = document.getElementById('badge-stock-bas');
     if (!badge || !_data) return;
-    const parTypeEp = {};
-    (_data?.barres || []).forEach(b => {
-      if (b.categorie !== 'tole' || b.statut === 'archivee') return;
-      const k = `${b.type_tole || '?'}|${b.epaisseur_mm}`;
-      if (!parTypeEp[k]) parTypeEp[k] = { surface: 0, ep: b.epaisseur_mm };
-      parTypeEp[k].surface += _surfaceTole(b) * (b.quantite || 1);
-    });
-    let nb = 0;
-    Object.values(parTypeEp).forEach(({ surface, ep }) => {
-      const seuil = _seuils[ep] || 0;
-      if (seuil > 0 && surface < seuil) nb++;
-    });
+    const nb = _tolesSousSeuil().length;
     badge.style.display = nb > 0 ? 'inline-flex' : 'none';
     const span = badge.querySelector('.stock-bas-nb');
     if (span) span.textContent = nb;
@@ -3278,7 +2996,7 @@ ${hasT ? `
     const z = document.getElementById('stock-alerte-demandes');
     if (z) {
       const nbAjoutsEnAttente = (_data?.barres || []).filter(b => b.statut === 'en_attente').length;
-      const nb = _demandes.length + nbAjoutsEnAttente;
+      const nb = _demandes.length + nbAjoutsEnAttente + Inventaire.aValider().length;
       if (!Auth.hasRight('can_validate') || nb === 0) {
         z.style.display = 'none';
       } else {
@@ -3286,8 +3004,11 @@ ${hasT ? `
         const span = z.querySelector('.alerte-nb-demandes');
         if (span) span.textContent = nb;
       }
+      Navigation.compter((Auth.hasRight('can_validate') ? nb : _mesDemandesActives().length) + Messages.aTraiter().length + Messages.reponsesNonLues().length);
     }
     _majBanniereMesDemandes();
+    Admin.rafraichir();
+    Inventaire.rafraichir();
   }
 
   /* ──────────────────────────────────────────────────────────────
@@ -3424,6 +3145,8 @@ ${hasT ? `
     const nb    = document.getElementById('barre-sel-nb');
     if (!barre) return;
     if (!Auth.hasRight('can_edit')) { barre.classList.remove('visible'); return; }
+    const btnSortir = document.getElementById('btn-sel-sortir');
+    if (btnSortir) btnSortir.style.display = ['profils', 'toles'].includes(_onglet) ? '' : 'none';
     const n = _selectionIds.size;
     if (n > 0) {
       barre.classList.add('visible');
@@ -3535,7 +3258,7 @@ ${hasT ? `
         ? { disponibilite: 'disponible', chantier_affectation: null }
         : { disponibilite: 'affecte' };
     } else if (type === 'chantier') {
-      patch = { chantier_affectation: valeur || null };
+      patch = { chantier_affectation: valeur || null, disponibilite: valeur ? 'affecte' : 'disponible' };
     } else {
       patch = { lieu_stockage: valeur };
     }
@@ -3586,7 +3309,8 @@ ${hasT ? `
 
   function _attacherEvenements() {
     // Onglets
-    document.querySelectorAll('.sous-onglet').forEach(b => {
+    _attacherMenu();
+    document.querySelectorAll('#section-stock .sous-onglet').forEach(b => {
       b.addEventListener('click', () => _basculerOnglet(b.dataset.onglet));
     });
 
@@ -3594,187 +3318,30 @@ ${hasT ? `
 
     // Bannière admin : clic pour ouvrir le panneau modifications récentes
     document.getElementById('stock-alerte-attente')?.addEventListener('click', () => {
-      _activerSectionAdmin('recents');
+      _activerSectionAdmin('journal');
     });
 
-    // Bannière demandes : clic pour basculer sur Profilés filtré sur les en_attente
-    document.getElementById('stock-alerte-demandes')?.addEventListener('click', () => {
-      _activerSectionStock();
-      // Onglets contenant un élément à traiter ; un nouveau clic passe au suivant
-      const aTraiter = [['profils', 'profil'], ['toles', 'tole']].filter(([, cat]) => _data.barres.some(b =>
-        b.categorie === cat && b.statut !== 'archivee' &&
-        (b.statut === 'en_attente' || _demandes.some(d => d.id_barre === b.id)))).map(([o]) => o);
-      const cible = aTraiter.find(o => !(_filtreEnAttente && o === _onglet)) || aTraiter[0] || 'profils';
-      _resetFiltres(cible);
-      _basculerOnglet(cible);
-      _filtreEnAttente = true;
-      _majBadgeAttente();
-      _filtrer();
-    });
+    // Bannière demandes : clic pour ouvrir Administration → À valider
+    document.getElementById('stock-alerte-demandes')?.addEventListener('click', () => _activerSectionAdmin('valider'));
+    _attacherAccueil();
 
     // Bannière personnelle : mes demandes traitées
     document.getElementById('stock-alerte-mes-demandes')?.addEventListener('click', _ouvrirMesDemandes);
 
     // Liens de navigation depuis la synthèse (event delegation — toolbar + contenu)
     const zsyn = document.getElementById('zone-synthese');
-    const _synHandler = e => {
-      const el = e.target.closest('[data-syn-action]');
-      if (!el) return;
-      const action = el.dataset.synAction;
-      const onglet = el.dataset.synOnglet || 'profils';
-      const type   = el.dataset.synType   || '';
-      const dispo  = el.dataset.synDispo  || '';
-        if (action === 'changer-syn-tab') {
-          if (el.dataset.synTab === 'bilan' && !Auth.hasRight('can_validate')) return;
-          _synTab = el.dataset.synTab;
-          _bilanChantier = '';
-          _rendreSynthese();
-        } else if (action === 'toggle-profils-scope') {
-          _synProfilsTous = !_synProfilsTous;
-          _rendreSynthese();
-        } else if (action === 'toggle-toles-scope') {
-          _synTolesTous = !_synTolesTous;
-          _rendreSynthese();
-        } else if (action === 'toggle-type') {
-          const grp      = el.dataset.synTypeGroup;
-          const expanded = el.textContent.trim() === '▶';
-          el.textContent = expanded ? '▼' : '▶';
-          el.style.color = expanded ? 'var(--vert)' : '';
-          const row = el.closest('tr');
-          if (row) row.classList.toggle('expanded', expanded);
-          zsyn.querySelectorAll(`[data-syn-parent="${CSS.escape(grp)}"]`).forEach(tr => {
-            tr.style.display = expanded ? '' : 'none';
-          });
-        } else if (action === 'toggle-all-types') {
-          const icons = zsyn.querySelectorAll('.syn-toggle-icon');
-          const anyCollapsed = [...icons].some(i => i.textContent.trim() === '▶');
-          icons.forEach(icon => {
-            const grp = icon.dataset.synTypeGroup;
-            icon.textContent = anyCollapsed ? '▼' : '▶';
-            icon.style.color = anyCollapsed ? 'var(--vert)' : '';
-            const row = icon.closest('tr');
-            if (row) row.classList.toggle('expanded', anyCollapsed);
-            zsyn.querySelectorAll(`[data-syn-parent="${CSS.escape(grp)}"]`).forEach(tr => {
-              tr.style.display = anyCollapsed ? '' : 'none';
-            });
-          });
-          el.textContent = anyCollapsed ? '▲ Réduire' : '▼ Déployer';
-        } else if (action === 'export-bilan-pdf') {
-          _exporterBilanPDF();
-        } else if (action === 'print-bilan-selection') {
-          const checked = [...zsyn.querySelectorAll('.bilan-ch-check:checked')].map(cb => cb.dataset.ch);
-          const tous    = [...zsyn.querySelectorAll('.bilan-ch-check')].map(cb => cb.dataset.ch);
-          _imprimerBilanChantiers(checked.length > 0 ? checked : tous);
-        } else if (action === 'print-syn-profils') {
-          _imprimerSynProfils();
-        } else if (action === 'print-syn-toles') {
-          _imprimerSynToles();
-        } else if (action === 'rechercher-sorties') {
-          const deb = zsyn.querySelector('#syn-sorties-debut')?.value;
-          const fin = zsyn.querySelector('#syn-sorties-fin')?.value;
-          if (deb) _synSortiesDebut = deb;
-          if (fin) _synSortiesFin   = fin;
-          _synSortiesCache = null;
-          _rendreSynthese();
-        } else if (action === 'print-syn-sorties') {
-          _imprimerSortiesToles();
-        } else if (action === 'voir-desig') {
-          const desig = el.dataset.synDesig || '';
-          _basculerOnglet('profils');
-          if (type)  { _filtresP.type.clear();  _filtresP.type.add(type); }
-          if (desig) { _filtresP.desig.clear(); _filtresP.desig.add(desig); }
-          _filtrer();
-        } else if (action === 'voir-type') {
-          _basculerOnglet(onglet);
-          if (onglet === 'profils' && type) { _filtresP.type.clear(); _filtresP.type.add(type); }
-          else if (onglet === 'toles' && type) { _filtresT.type.clear(); _filtresT.type.add(type); }
-          _filtrer();
-        } else if (action === 'voir-dispo') {
-          _basculerOnglet(onglet);
-          if (dispo) {
-            const sets = onglet === 'profils' ? _filtresP : _filtresT;
-            sets.dispo.clear(); sets.dispo.add(dispo);
-          }
-          _filtrer();
-        } else if (action === 'voir-epaisseur') {
-          _basculerOnglet('toles');
-          const ep = el.dataset.synEp;
-          if (ep) { _filtresT.epaisseur.clear(); _filtresT.epaisseur.add(ep); }
-          _filtrer();
-        } else if (action === 'voir-tole-ep') {
-          _basculerOnglet('toles');
-          const ep = el.dataset.synEp;
-          const ty = el.dataset.synType;
-          if (ty) { _filtresT.type.clear(); _filtresT.type.add(ty); }
-          if (ep) { _filtresT.epaisseur.clear(); _filtresT.epaisseur.add(ep); }
-          _filtrer();
-        } else if (action === 'voir-barre-bilan') {
-          const barreId  = el.dataset.barreId;
-          const barreCat = el.dataset.barreCat;
-          if (!barreId) return;
-          if (barreCat === 'tole') ouvrirDetailTole(barreId, { readOnly: true });
-          else ouvrirDetailProfil(barreId, { readOnly: true });
-        } else if (action === 'voir-bilan-chantier') {
-          if (!Auth.hasRight('can_validate')) return;
-          _bilanChantier = el.dataset.synChantier;
-          _rendreSynthese();
-        } else if (action === 'retour-bilan') {
-          _bilanChantier = '';
-          _bilanFiltreSet = new Set();
-          _rendreSynthese();
-        } else if (action === 'bilan-niveau') {
-          const niv = el.dataset.niveau;
-          if (niv) {
-            _bilanNiveau = niv;
-            document.querySelectorAll('.bilan-table-detail').forEach(t => t.dataset.niveau = niv);
-            document.querySelectorAll('.bilan-niv-btn').forEach(b => b.classList.toggle('active', b.dataset.niveau === niv));
-          }
-        } else if (action === 'bilan-sort') {
-          const c = el.dataset.bilanCol;
-          if (c) {
-            if (_bilanSort.col === c) {
-              _bilanSort.dir = _bilanSort.dir === 'asc' ? 'desc' : 'asc';
-            } else {
-              _bilanSort.col = c;
-              _bilanSort.dir = c === 'chantier' ? 'asc' : 'desc';
-            }
-            _rendreSynthese();
-          }
-        } else if (action === 'toggle-bilan-filtre') {
-          e.stopPropagation();
-          _ouvrirFiltrePanel('bilan-chantier', el, () => {
-            _appliquerFiltreChBilan(zsyn);
-            const btn = zsyn?.querySelector('.th-filtre-btn[data-filtre="bilan-chantier"]');
-            if (btn) {
-              const n = _bilanFiltreSet.size;
-              btn.textContent = n === 0 ? 'Tous' : `${n} chantier${n > 1 ? 's' : ''}`;
-              btn.classList.toggle('th-filtre-actif', n > 0);
-            }
-          });
-        }
-    };
-    if (zsyn) zsyn.addEventListener('click', _synHandler);
-    document.getElementById('toolbar-synthese')?.addEventListener('click', _synHandler);
+    document.getElementById('toolbar-synthese')?.addEventListener('click', e => {
+      const onglet = e.target.closest('[data-syn-tab]')?.dataset.synTab;
+      if (!onglet) return;
+      _synTab = onglet;
+      _rendreSynthese();
+      document.querySelector('.zone-tableau').scrollTop = 0;
+    });
 
     // Seuils d'alerte tôles — sauvegarde au changement de la valeur
     zsyn?.addEventListener('change', e => {
-      const inp = e.target.closest('.syn-seuil-input');
-      if (inp) {
-        const ep = parseFloat(inp.dataset.ep);
-        if (!isNaN(ep)) { _sauvegarderSeuil(ep, inp.value).then(() => { _majAlerteSeuil(); _rendreSynthese(); }); }
-        return;
-      }
-      if (e.target.id === 'bilan-check-all') {
-        const checked = e.target.checked;
-        zsyn.querySelectorAll('.bilan-ch-check').forEach(cb => { cb.checked = checked; });
-        return;
-      }
-      if (e.target.classList.contains('bilan-ch-check')) {
-        const all = zsyn.querySelectorAll('.bilan-ch-check');
-        const n   = [...all].filter(cb => cb.checked).length;
-        const ca  = zsyn.querySelector('#bilan-check-all');
-        if (ca) { ca.checked = n === all.length; ca.indeterminate = n > 0 && n < all.length; }
-      }
+      const inp = e.target.closest('.syn-seuil-input'), ep = parseFloat(inp?.dataset.ep);
+      if (!isNaN(ep)) _sauvegarderSeuil(ep, inp.value).then(() => { _majAlerteSeuil(); _rendreSynthese(); });
     });
 
 
@@ -3837,6 +3404,30 @@ ${hasT ? `
         const chipLieu = e.target.closest('.chip-lieu-btn');
         if (chipLieu) { e.stopPropagation(); _ouvrirCarte(chipLieu.dataset.lieu); return; }
 
+        const groupe = e.target.closest('[data-groupe]')?.dataset.groupe;
+        if (groupe) {
+          if (!_groupesBascules.delete(groupe)) _groupesBascules.add(groupe);
+          _filtrer();
+          return zoneTab.querySelector(`[data-groupe="${CSS.escape(groupe)}"]`)?.focus({ preventScroll: true });
+        }
+        const tous = e.target.closest('[data-groupes]')?.dataset.groupes;
+        if (tous) {
+          _groupesBascules.clear();
+          if ((tous === 'deplier') !== _groupesDeplies) zoneTab.querySelectorAll('[data-groupe]').forEach(b => _groupesBascules.add(b.dataset.groupe));
+          return _filtrer();
+        }
+        const presentation = e.target.closest('[data-presentation]')?.dataset.presentation;
+        if (presentation) {
+          _parGroupe = presentation === 'groupes';
+          try { localStorage.setItem(CLE_GROUPES, _parGroupe ? 'oui' : 'non'); } catch { /* sans mémoire */ }
+          _tri = { col: null, ordre: 'asc' };
+          return _filtrer();
+        }
+        const fiche = e.target.closest('[data-fiche]')?.dataset.fiche;
+        if (fiche && _onglet === 'archivees') return _ouvrirHistorique(fiche);
+        if (fiche) return _onglet === 'toles' ? ouvrirDetailTole(fiche) : ouvrirDetailProfil(fiche);
+        if (e.target.closest('[data-archives-suite]')) { _archivesMax += 60; return _filtrer(); }
+
         if (e.target.closest('button')) return;
         const tdEd = e.target.closest('td.cell-editable');
         if (tdEd) {
@@ -3855,8 +3446,8 @@ ${hasT ? `
         // Ligne profilé → ouvre la fiche détail
         if (tr.closest('.table-profils') && tr.dataset.id) ouvrirDetailProfil(tr.dataset.id);
         // Archives → ouvre l'historique
-        if (tr.closest('.table-arc-profils') && tr.dataset.id) ouvrirHistoriqueBarre(tr.dataset.id);
-        if (tr.closest('.table-arc-toles') && tr.dataset.id) ouvrirHistoriqueTole(tr.dataset.id);
+        if (tr.closest('.table-arc-profils') && tr.dataset.id) _ouvrirHistorique(tr.dataset.id);
+        if (tr.closest('.table-arc-toles') && tr.dataset.id) _ouvrirHistorique(tr.dataset.id);
       });
     }
 
@@ -3993,11 +3584,11 @@ ${hasT ? `
     _syncBoutonsVueToles();
 
     const btnProfil = document.getElementById('btn-ajout-profil');
-    if (btnProfil) btnProfil.addEventListener('click', () => _ouvrirModaleAjoutProfil());
+    if (btnProfil) btnProfil.addEventListener('click', () => AjoutStock.ouvrir('profil'));
 
     ['btn-ajout-tole','btn-ajout-tole-tab'].forEach(id => {
       const el = document.getElementById(id);
-      if (el) el.addEventListener('click', () => _ouvrirModaleAjoutTole());
+      if (el) el.addEventListener('click', () => AjoutStock.ouvrir('tole'));
     });
 
     // ── Sélection multiple — checkboxes (délégation sur le tableau) ──
@@ -4008,7 +3599,7 @@ ${hasT ? `
           const id = e.target.dataset.id;
           if (e.target.checked) _selectionIds.add(id);
           else _selectionIds.delete(id);
-          const tr = e.target.closest('tr');
+          const tr = e.target.closest('tr, .fiche');
           if (tr) tr.classList.toggle('ligne-selectee', e.target.checked);
           _majBarreSelection();
           return;
@@ -4030,6 +3621,23 @@ ${hasT ? `
     }
 
     // ── Barre d'actions groupées ──
+    document.getElementById('bandeau-zone')?.addEventListener('click', e => {
+      const onglet = e.target.closest('[data-zone-onglet]')?.dataset.zoneOnglet;
+      if (onglet) return _basculerOnglet(onglet);
+      if (e.target.closest('[data-zone-inventaire]')) return _ouvrirInventaire({ rack: _racks.find(r => r.nom === _filtreZone.nom)?.id, allee: _filtreZone.allee });
+      if (!e.target.closest('[data-zone-fermer]')) return;
+      _filtreAjouts = null;
+      _filtreZone = null;
+      window.history.replaceState(null, '', window.location.pathname);
+      _rafraichirStock();
+    });
+    document.getElementById('btn-sel-sortir')?.addEventListener('click', () => { if (Sortir.ajouter([..._selectionIds])) _basculerOnglet('sortir'); });
+    // Les lignes cochées partent directement dans la sortie
+    document.querySelectorAll('.btn-vers-sortir').forEach(b => {
+      b.hidden = _estVisiteurAnonyme;
+      if (!Auth.hasRight('can_edit')) b.querySelector('span').textContent = 'Demander';
+      b.addEventListener('click', () => { if (!_selectionIds.size || Sortir.ajouter([..._selectionIds])) _basculerOnglet('sortir'); });
+    });
     document.getElementById('btn-sel-chantier')?.addEventListener('click',    () => _ouvrirActionGroupee('chantier'));
     document.getElementById('btn-sel-lieu')?.addEventListener('click',        () => _ouvrirActionGroupee('lieu'));
     document.getElementById('btn-sel-statut')?.addEventListener('click',      () => _ouvrirActionGroupee('statut'));
@@ -4039,7 +3647,7 @@ ${hasT ? `
       // Décocher toutes les cases sans refiltrer tout le tableau
       document.querySelectorAll('.chk-barre').forEach(cb => {
         cb.checked = false;
-        const tr = cb.closest('tr');
+        const tr = cb.closest('tr, .fiche');
         if (tr) tr.classList.remove('ligne-selectee');
       });
       ['chk-select-all-profils', 'chk-select-all-toles'].forEach(id => {
@@ -4063,9 +3671,9 @@ ${hasT ? `
     const h = el => (el ? el.getBoundingClientRect().height : 0);
     const navTop = h(document.querySelector('header'));
     const tabsTop = navTop
-      + h(document.querySelector('.nav-principale'))
       + h(document.getElementById('stock-alerte-attente'))
-      + h(document.getElementById('stock-alerte-demandes'));
+      + h(document.getElementById('stock-alerte-demandes'))
+      + h(document.getElementById('stock-alerte-mes-demandes'));
     const toolbarTop = tabsTop + h(document.querySelector('#section-stock .sous-onglets'));
     const activeToolbar = [...document.querySelectorAll('.toolbar')].find(el => el.offsetHeight > 0);
     const theadTop = toolbarTop + (activeToolbar ? activeToolbar.offsetHeight : 0);
@@ -4082,9 +3690,9 @@ ${hasT ? `
     const obs = new ResizeObserver(() => requestAnimationFrame(_ajusterStickyTop));
     [
       document.querySelector('header'),
-      document.querySelector('.nav-principale'),
       document.getElementById('stock-alerte-attente'),
       document.getElementById('stock-alerte-demandes'),
+      document.getElementById('stock-alerte-mes-demandes'),
       document.querySelector('#section-stock .sous-onglets'),
       ...document.querySelectorAll('.toolbar'),
     ].filter(Boolean).forEach(el => obs.observe(el));
@@ -4100,6 +3708,7 @@ ${hasT ? `
   function _initialiserModales() {
     // Fermeture au clic sur le fond
     document.querySelectorAll('.modale-bg').forEach(bg => {
+      if (bg.id === 'm-ajout-stock') return;   // sa saisie demande confirmation
       bg.addEventListener('click', e => {
         if (e.target === bg) _fermerModale(bg.id);
       });
@@ -4112,86 +3721,6 @@ ${hasT ? `
       if (!panel || panel.style.display === 'none') return;
       if (!panel.contains(e.target) && !e.target.closest('.th-filtre-btn')) _fermerFiltrePanel();
     });
-
-    // ── Modale ajout profilé ──────────────────────────────────
-    const mAP = document.getElementById('m-ajout-profil');
-    if (mAP) {
-      // Tabs inventaire / commande
-      mAP.querySelectorAll('.mode-tab').forEach(tab => {
-        tab.addEventListener('click', () => {
-          mAP.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
-          tab.classList.add('active');
-          const mode = tab.dataset.mode;
-          mAP.dataset.modeAjout = mode;
-          document.getElementById('ap-panel-inventaire').style.display = mode === 'inventaire' ? '' : 'none';
-          document.getElementById('ap-panel-commande').style.display   = mode === 'commande'   ? '' : 'none';
-        });
-      });
-
-      // Bouton "+ Ajouter une barre" (inventaire) — reprend la section de la dernière ligne
-      const btnAjLigneInv = mAP.querySelector('#ap-inv-ajouter-ligne');
-      if (btnAjLigneInv) btnAjLigneInv.addEventListener('click', () => {
-        const list = mAP.querySelector('#ap-inv-list');
-        const lignesExistantes = list?.querySelectorAll('.inv-ligne');
-        const derniereLigne = lignesExistantes?.length ? lignesExistantes[lignesExistantes.length - 1] : null;
-        _ajouterLigneInventaire(list, derniereLigne);
-      });
-
-      // Délégation sur les lignes inventaire
-      const invList = mAP.querySelector('#ap-inv-list');
-      if (invList) {
-        invList.addEventListener('change', e => {
-          const ligne = e.target.closest('.inv-ligne');
-          if (!ligne) return;
-          if (e.target.classList.contains('inv-type')) _apMajDesigLigneInv(ligne);
-          else if (e.target.classList.contains('inv-desig')) _majPoidsLigneInv(ligne);
-        });
-        invList.addEventListener('input', e => {
-          const ligne = e.target.closest('.inv-ligne');
-          if (!ligne) return;
-          if (e.target.classList.contains('inv-long') || e.target.classList.contains('inv-qte')) _majPoidsLigneInv(ligne);
-        });
-      }
-
-      // Bouton "+ Ajouter une référence" (commande) — reprend la section de la dernière ligne
-      const btnAjLigne = mAP.querySelector('#ap-cmd-ajouter-ligne');
-      if (btnAjLigne) btnAjLigne.addEventListener('click', () => {
-        const list = mAP.querySelector('#ap-cmd-list');
-        const lignesExistantes = list?.querySelectorAll('.inv-ligne');
-        const derniereLigne = lignesExistantes?.length ? lignesExistantes[lignesExistantes.length - 1] : null;
-        _ajouterLigneCommandeCard(list, derniereLigne);
-      });
-
-      // Délégation type/désig/long/qté sur les cartes commande
-      const cmdList = mAP.querySelector('#ap-cmd-list');
-      if (cmdList) {
-        cmdList.addEventListener('change', e => {
-          const ligne = e.target.closest('.inv-ligne');
-          if (!ligne) return;
-          if (e.target.classList.contains('inv-type')) _apMajDesigLigneInv(ligne);
-          else if (e.target.classList.contains('inv-desig')) _majPoidsLigneInv(ligne);
-        });
-        cmdList.addEventListener('input', e => {
-          const ligne = e.target.closest('.inv-ligne');
-          if (!ligne) return;
-          if (e.target.classList.contains('inv-long') || e.target.classList.contains('cmd-qte')) _majPoidsLigneInv(ligne);
-        });
-      }
-
-      const btnSoumettre = mAP.querySelector('.btn-soumettre');
-      if (btnSoumettre) btnSoumettre.addEventListener('click', () => _soumettreAjoutProfil(mAP));
-    }
-
-    // ── Modale ajout tôle ─────────────────────────────────────
-    const mAT = document.getElementById('m-ajout-tole');
-    if (mAT) {
-      ['#at-epaisseur','#at-largeur','#at-longueur','#at-quantite'].forEach(sel => {
-        const el = mAT.querySelector(sel);
-        if (el) el.addEventListener('input', () => _atMajApercu(mAT));
-      });
-      const btnSoumettre = mAT.querySelector('.btn-soumettre');
-      if (btnSoumettre) btnSoumettre.addEventListener('click', () => _soumettreAjoutTole(mAT));
-    }
 
     // ── Modale sortie tôle ────────────────────────────────────
     const mST = document.getElementById('m-sortie-tole');
@@ -4290,19 +3819,6 @@ ${hasT ? `
     if (mHist) {
       const btnFermer = mHist.querySelector('.btn-fermer-hist');
       if (btnFermer) btnFermer.addEventListener('click', () => _fermerModale('m-historique-barre'));
-      // Navigation inter-portions : clic sur un badge data-hist-id
-      const contenuHist = document.getElementById('hist-contenu');
-      if (contenuHist) {
-        contenuHist.addEventListener('click', e => {
-          const badge = e.target.closest('[data-hist-id]');
-          if (!badge) return;
-          const targetId = badge.dataset.histId;
-          if (!targetId) return;
-          const barre = _parId(targetId);
-          if (barre && barre.categorie === 'tole') ouvrirHistoriqueTole(targetId);
-          else ouvrirHistoriqueBarre(targetId);
-        });
-      }
     }
 
     // ── Modale utiliser barre ─────────────────────────────────
@@ -4373,11 +3889,7 @@ ${hasT ? `
       if (btnConfirmer) btnConfirmer.addEventListener('click', _confirmerImport);
     }
 
-    _attacherAdminStockage();
     _attacherAdminPlan();
-    _attacherAdminChantiers();
-    _attacherAdminFournisseurs();
-    _attacherNavAdmin();
 
     // ── Modale modification — dispo ↔ chantier ────────────────────
     const mModAff = document.getElementById('m-modification');
@@ -4418,10 +3930,12 @@ ${hasT ? `
         const affaire = inpAffaireNouv?.value?.trim() || null;
         const ville   = inpVilleNouv?.value?.trim()   || null;
         if (!nom) return;
-        const res = await window.SB.inserer('chantiers', { nom, numero_affaire: affaire, ville, actif: true });
-        if (res?.error) { alert('Erreur création chantier : ' + res.error.message); return; }
+        try {
+          _refuserTermine(nom);
+          await window.SB.inserer('chantiers', { nom, numero_affaire: affaire, ville, actif: true });
+        } catch (err) { alert(err.message); return; }
         const rows = await window.SB.lire('chantiers', { order: 'nom' });
-        _chantiers = rows.filter(c => c.actif);
+        _rangerChantiers(rows);
         _majDatalistChantiers();
         _peuplerSelectAffectation(inpAff, nom);
         if (formNouv) formNouv.style.display = 'none';
@@ -4452,381 +3966,62 @@ ${hasT ? `
      MODALE AJOUT PROFILÉ
      ────────────────────────────────────────────────────────────── */
 
-  /**
-   * Ouvre la modale d'ajout de profilé et initialise le formulaire
-   */
-  function _ouvrirModaleAjoutProfil() {
-    const m = document.getElementById('m-ajout-profil');
-    if (!m) return;
-
-    // Revenir au mode inventaire
-    m.dataset.modeAjout = 'inventaire';
-    m.querySelectorAll('.mode-tab').forEach(t => t.classList.toggle('active', t.dataset.mode === 'inventaire'));
-    document.getElementById('ap-panel-inventaire').style.display = '';
-    document.getElementById('ap-panel-commande').style.display   = 'none';
-
-    // Réinitialiser le formulaire inventaire
-    _monterSelecteurLieu(m.querySelector('#ap-lieu'));
-    const invList = m.querySelector('#ap-inv-list');
-    if (invList) { invList.innerHTML = ''; _ajouterLigneInventaire(invList); }
-
-    // Réinitialiser le panel commande
-    const refEl = m.querySelector('#ap-cmd-ref');
-    if (refEl) refEl.value = '';
-    _monterPickerFournisseur('ap-cmd-fournisseur-picker', 'ap-cmd-fournisseur');
-    const cmdList = m.querySelector('#ap-cmd-list');
-    if (cmdList) { cmdList.innerHTML = ''; _ajouterLigneCommandeCard(cmdList); }
-
-    // Note de statut
-    _ouvrirModale('m-ajout-profil');
-  }
-
-  /**
-   * Met à jour les désignations selon le type sélectionné (modale ajout/modif)
-   * @param {HTMLElement} m — modale
-   * @param {string} selTypeId — sélecteur CSS du select type
-   * @param {string} selDesigId — sélecteur CSS du select désignation
-   */
-  function _apMajDesig(m, selTypeId = '#ap-type', selDesigId = '#ap-desig') {
-    const selType  = m.querySelector(selTypeId);
-    const selDesig = m.querySelector(selDesigId);
-    if (!selType || !selDesig) return;
-
-    const type = selType.value;
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-
-    if (!type) {
-      const schema = m.querySelector('div[id$="-schema"]');
-      if (schema) schema.style.display = 'none';
-      return;
-    }
-
-    // Chercher les désignations dans sections.json — taille seule (ex: "140", "200")
-    // sections.json stocke desig = "IPE A 140" → on extrait la partie après la série
-    let desigs = [];
-    if (_sections) {
-      _sections.standard.forEach(f => {
-        f.sections.forEach(s => {
-          if (s.serie === type) {
-            // Extraire la taille : supprimer le préfixe série + espace
-            const taille = s.desig.startsWith(type + ' ')
-              ? s.desig.slice(type.length + 1)
-              : s.desig;
-            if (!desigs.includes(taille)) desigs.push(taille);
-          }
-        });
-      });
-    }
-
-    if (!desigs.length) {
-      // Fallback : désignations déjà en stock
-      desigs = [...new Set(
-        _data.barres
-          .filter(b => b.categorie === 'profil' && b.section_type === type)
-          .map(b => b.designation)
-      )].sort((a, b) => parseFloat(a) - parseFloat(b));
-    }
-
-    desigs.forEach(d => {
-      const o = document.createElement('option');
-      o.value = d; o.textContent = d;
-      selDesig.appendChild(o);
+  function _monterAjout() {
+    if (!Auth.hasRight('can_add')) return;
+    AjoutStock.monter({
+      familles: () => _sections?.standard || [], barres: () => _data.barres,
+      monterLieu: _monterSelecteurLieu, lireLieu: _lireLieu, monterChantier: _monterPickerChantier, monterFournisseur: _monterPickerFournisseur,
+      typesTole: () => Object.entries(_LABEL_TYPE_TOLE),
+      prochainsIds: (sorte, nb) => CalculsStock.prochainsIds(sorte === 'tole' ? 'T' : 'P', _data.barres.map(b => b.id), nb),
+      aValider: () => _statutNouvelAjout(Auth.getSession()).statut === 'en_attente',
+      consommables: _consoArticles, aujourdhui: () => CalculsStock.dateLocale(),
+      monterCategorie: el => { el.innerHTML = `<option value="">Choisir</option>${_htmlOptionsCategories()}`; }, champCategorie: _majChampCategorie, lireCategorie: _lireCategorie,
+      enregistrer: (sorte, lignes, infos) => (sorte === 'conso' ? _enregistrerAjoutConso(lignes, infos) : _enregistrerAjout(sorte, lignes, infos)),
     });
-
-    // Mettre à jour le schéma/poids : désignation vient d'être réinitialisée
-    _apMajSchema(m, selTypeId, selDesigId);
   }
 
-  /**
-   * Affiche le schéma SVG et les dimensions selon type + désignation
-   * @param {HTMLElement} m — modale
-   * @param {string} selTypeId
-   * @param {string} selDesigId
-   */
-  function _apMajSchema(m, selTypeId = '#ap-type', selDesigId = '#ap-desig') {
-    const type  = m.querySelector(selTypeId)?.value;
-    const desig = m.querySelector(selDesigId)?.value;
-
-    const zoneSchema  = m.querySelector('div[id$="-schema"]');
-    const btnToggle   = m.querySelector('#ap-toggle-schema');
-    if (!zoneSchema || !type || !desig) {
-      if (zoneSchema)  zoneSchema.style.display = 'none';
-      if (btnToggle)   btnToggle.style.display  = 'none';
-      m.dataset.poidsml = '';
-      _apMajPoids(m);
-      return;
-    }
-
-    // Afficher le bouton toggle, garder le schéma masqué par défaut
-    zoneSchema.style.display = 'none';
-    if (btnToggle) {
-      btnToggle.style.display = 'block';
-      btnToggle.textContent   = '▶ Voir schéma et caractéristiques';
-    }
-
-    // Libellé
-    const label = zoneSchema.querySelector('[id$="-schema-label"]');
-    if (label) label.textContent = `${type} ${desig}`;
-
-    // Image / SVG — même logique que la fiche section
-    const SERIES_IMAGES = {
-      'IPE': 'IPE.png', 'IPE A': 'IPEA.png', 'IPE O': 'IPEO.png',
-      'IPE 750': 'IPE750.png', 'IPN': 'IPN.png',
-      'HEA': 'HEA.png', 'HEA A': 'HEAA.png', 'HEB': 'HEB.png', 'HEM': 'HEM.png',
-      'UPN': 'UPN.png', 'UPE': 'UPE.png',
-      'L égale': 'Le.png', 'L inégale': 'Li.png',
-      'SHS': 'SHS chaud.png', 'RHS': 'RHS chaud.png', 'CHS': 'CHS chaud.png',
-      'Rond': 'Rond.png', 'Carré': 'Carre.png',
+  /** Une barre par unité, une fiche par ligne de tôles. Réservées : affectées au chantier ; sinon le chantier n'est que leur origine. */
+  async function _enregistrerAjout(sorte, lignes, { fournisseur, bl, reserver }) {
+    const session = Auth.getSession(), operateur = session?.identifiant || null, tole = sorte === 'tole';
+    const commun = l => {
+      const affecte = reserver && !!l.chantier;
+      return { chantier_origine: l.chantier || (tole ? 'Non renseigné' : null), lieu_stockage: l.lieu, disponibilite: affecte ? 'affecte' : 'disponible',
+        chantier_affectation: affecte ? l.chantier : null, classe_acier: l.nuance || null, ref_commande: bl || null, fournisseur: fournisseur || null,
+        ..._statutNouvelAjout(session), date_ajout: _dateAujourdhui(), ajoute_par: operateur || 'inconnu', commentaire: l.commentaire };
     };
-    const nomFichier = SERIES_IMAGES[type] || null;
-    const visuel = zoneSchema.querySelector('[id$="-visuel"]');
+    const elements = {
+      profil(l) {
+        const pml = _getDims(l.type, l.designation)?.pml || _data.barres.find(b => b.section_type === l.type && b.designation === l.designation)?.poids_ml || 0;
+        return Array.from({ length: l.nb }, () => ({ categorie: 'profil', section_type: l.type, designation: l.designation, longueur_m: l.longueur, poids_ml: pml,
+          poids_barre_kg: pml ? Math.round(l.longueur * pml * 10) / 10 : null, ...commun(l) }));
+      },
+      tole(l) {
+        const poids = CalculsAjout.poidsTole(l.epaisseur, l.format);
+        return [{ categorie: 'tole', type_tole: l.type, epaisseur_mm: l.epaisseur, largeur_mm: l.format[0], longueur_mm: l.format[1], quantite: l.nb, is_chute: l.chute,
+          poids_unitaire_kg: poids, poids_total_kg: Math.round(poids * l.nb * 10) / 10, ...commun(l) }];
+      },
+    }[sorte];
+    const crees = await _creerElements(lignes.flatMap(elements));
+    await Promise.all(crees.map(b => {
+      const note = [bl, b.commentaire].filter(Boolean).join(' · ') || null;
+      return tole ? _enregistrerHistoriqueTole(b.id, 'ENTREE', null, b.quantite, b.chantier_affectation, operateur, note, b.lieu_stockage || null)
+        : _enregistrerHistorique(b.id, 'ENTREE', null, b.longueur_m, b.chantier_affectation, operateur, null, note, b.lieu_stockage || null);
+    }));
 
-    if (visuel) {
-      if (nomFichier) {
-        visuel.innerHTML = `<img alt="${type} ${desig}" data-zoom="0"
-          style="max-width:130px;max-height:130px;object-fit:contain;display:block;margin:0 auto;
-                 cursor:zoom-in;border:1px solid var(--gris-clair);border-radius:3px;background:#f7f7f7;"
-          onclick="profilZoomImage(this)">`;
-        const imgEl = visuel.querySelector('img');
-        if (imgEl) {
-          imgEl.onerror = () => {
-            visuel.innerHTML = profilSvgCote({ serie: type }, 130, 130);
-          };
-          imgEl.src = `../assets/profils/${nomFichier}`;
-        }
-      } else {
-        visuel.innerHTML = profilSvgCote({ serie: type }, 130, 130);
-      }
-    }
-
-    // Dimensions
-    const dimsList = zoneSchema.querySelector('[id$="-dims-list"]');
-    if (dimsList) {
-      const dims = _getDims(type, desig);
-      dimsList.innerHTML = dims
-        ? profilDimsTableau(dims)
-        : '<div style="color:#aaa;font-size:12px">Non disponible</div>';
-      m.dataset.poidsml = dims ? dims.pml : '';
-    }
-
-    // Recalcul poids barre
-    _apMajPoids(m);
-
-    // Afficher l'ID généré si c'est la modale d'ajout (pas de modification)
-    const zoneId  = document.getElementById('ap-zone-id');
-    const spanId  = document.getElementById('ap-id-genere');
-    if (zoneId && spanId && m.id === 'm-ajout-profil') {
-      const nouvelId = _genererIdBarre();
-      spanId.textContent    = nouvelId;
-      m.dataset.idPrevu     = nouvelId; // mémorisé pour la soumission
-      zoneId.style.display  = 'block';
-    }
-  }
-
-  /**
-   * Recalcule et affiche le poids de la barre
-   * @param {HTMLElement} m — modale
-   * @param {string} inpId — sélecteur de l'input longueur
-   */
-  function _apMajPoids(m, inpId = '#ap-longueur') {
-    const inpLong = m.querySelector(inpId);
-    const spanPoids = m.querySelector('[id$="-poids-calc"]');
-    if (!inpLong || !spanPoids) return;
-
-    const longueur = parseFloat(inpLong.value);
-    const poidsml  = parseFloat(m.dataset.poidsml);
-
-    if (!isNaN(longueur) && longueur > 0 && !isNaN(poidsml) && poidsml > 0) {
-      spanPoids.textContent = `${(longueur * poidsml).toFixed(1)} kg`;
-      spanPoids.style.color = 'var(--vert)';
-    } else {
-      spanPoids.textContent = '—';
-      spanPoids.style.color = '#aaa';
-    }
-  }
-
-  /**
-   * Soumet le formulaire d'ajout de profilé
-   * @param {HTMLElement} m — modale
-   */
-  async function _soumettreAjoutProfil(m) {
-    if ((m.dataset.modeAjout || 'inventaire') === 'commande') {
-      return _soumettreAjoutCommande(m);
-    }
-
-    const lieu   = _lireLieu(m.querySelector('#ap-lieu'));
-    const lignes = [...m.querySelectorAll('#ap-inv-list .inv-ligne')];
-
-    if (!lignes.length) return _notif('Ajoutez au moins une barre', 'erreur');
-
-    // Valider toutes les lignes avant de persister
-    for (const l of lignes) {
-      const type     = l.querySelector('.inv-type')?.value?.trim();
-      const desig    = l.querySelector('.inv-desig')?.value?.trim();
-      const longueur = parseFloat(l.querySelector('.inv-long')?.value);
-      if (!type)                      return _notif('Type manquant sur une ligne', 'erreur');
-      if (!desig)                     return _notif('Désignation manquante sur une ligne', 'erreur');
-      if (!longueur || longueur <= 0) return _notif('Longueur invalide sur une ligne', 'erreur');
-    }
-
-    const session = Auth.getSession();
-    const resumeLignes = [];
-    const aCreer = [];
-    const fournisseursPris = new Set();
-
-    for (const l of lignes) {
-      const type       = l.querySelector('.inv-type')?.value?.trim();
-      const desig      = l.querySelector('.inv-desig')?.value?.trim();
-      const longueur   = parseFloat(l.querySelector('.inv-long')?.value);
-      const qte         = Math.max(1, parseInt(l.querySelector('.inv-qte')?.value, 10) || 1);
-      const classe      = l.querySelector('.inv-classe')?.value?.trim() || '';
-      const fournisseur = l.querySelector('.inv-fournisseur')?.value?.trim() || null;
-      const origine     = await _resoudreChantierSaisi(l.querySelector('.inv-origine')?.value?.trim()) || null;
-      const refCmd      = l.querySelector('.inv-ref')?.value?.trim() || null;
-      const commentaire = l.querySelector('.inv-commentaire')?.value?.trim() || '';
-      const dims       = _getDims(type, desig);
-      const poidsml    = dims?.pml || 0;
-      const poidsBarre = poidsml > 0 ? Math.round(longueur * poidsml * 10) / 10 : null;
-
-      if (fournisseur) fournisseursPris.add(fournisseur);
-      for (let i = 0; i < qte; i++) {
-        aCreer.push({
-            categorie: 'profil',
-            section_type: type,
-            designation: desig,
-            longueur_m: longueur,
-            poids_ml: poidsml,
-            poids_barre_kg: poidsBarre,
-            chantier_origine: origine,
-            lieu_stockage: lieu,
-            disponibilite: 'disponible',
-            chantier_affectation: null,
-            classe_acier: classe || null,
-            ref_commande: refCmd,
-            fournisseur: fournisseur,
-            ..._statutNouvelAjout(session),
-            date_ajout: _dateAujourdhui(),
-            ajoute_par: session?.identifiant || 'inconnu',
-            commentaire,
-        });
-      }
-      resumeLignes.push({ type, desig, classe, longueur, qte });
-    }
-
-    const crees = await _creerElements(aCreer);
-    for (const b of crees) {
-      await _enregistrerHistorique(b.id, 'ENTREE', null, b.longueur_m, null, session?.identifiant || null, null, b.commentaire || null, b.lieu_stockage || null);
-    }
-    let rang = 0;
-    resumeLignes.forEach(r => { r.ids = crees.slice(rang, rang += r.qte).map(b => b.id); });
-
-    _fermerModale('m-ajout-profil');
     _peuplerFiltres();
     _filtrer();
     _majBanniereRecents();
+    _majAlerteSeuil();
 
-    const enteteParts = [];
-    if (lieu) enteteParts.push(`Rangement : <strong>${_e(lieu)}</strong>`);
-    if (fournisseursPris.size) enteteParts.push(`Fournisseur : <strong>${_e([...fournisseursPris].join(', '))}</strong>`);
-    _afficherResumeReception(resumeLignes, {
-      titre: 'Ajout en stock enregistré',
-      enteteParts,
-      filtreChamp: 'lieu',
-      filtreValeur: lieu || null,
-    });
-  }
-
-  /**
-   * Soumet le formulaire en mode réception commande :
-   * crée une barre individuelle pour chaque unité de chaque ligne.
-   */
-  async function _soumettreAjoutCommande(m) {
-    const refCmd      = m.querySelector('#ap-cmd-ref')?.value?.trim()         || '';
-    const fournisseur = m.querySelector('#ap-cmd-fournisseur')?.value?.trim() || '';
-
-    const lignes = [...m.querySelectorAll('#ap-cmd-list .inv-ligne')];
-    if (!lignes.length) return _notif('Ajoutez au moins une ligne', 'erreur');
-
-    // Validation globale avant création
-    for (const [i, ligne] of lignes.entries()) {
-      const type  = ligne.querySelector('.inv-type')?.value?.trim();
-      const desig = ligne.querySelector('.inv-desig')?.value?.trim();
-      const lng   = parseFloat(ligne.querySelector('.inv-long')?.value);
-      const qte   = parseInt(ligne.querySelector('.cmd-qte')?.value) || 0;
-      if (!type || !desig) return _notif(`Ligne ${i+1} : type et désignation obligatoires`, 'erreur');
-      if (!lng || lng <= 0) return _notif(`Ligne ${i+1} : longueur invalide`, 'erreur');
-      if (qte < 1)         return _notif(`Ligne ${i+1} : quantité invalide`, 'erreur');
-    }
-
-    const session = Auth.getSession();
-
-    // Résumé par ligne pour affichage post-soumission
-    const resumeLignes = [];
-    const aCreer = [];
-
-    for (const ligne of lignes) {
-      const type     = ligne.querySelector('.inv-type')?.value?.trim();
-      const desig    = ligne.querySelector('.inv-desig')?.value?.trim();
-      const classe   = ligne.querySelector('.cmd-classe')?.value?.trim() || '';
-      const chantier = await _resoudreChantierSaisi(ligne.querySelector('.cmd-chantier')?.value?.trim()) || '';
-      const longueur = parseFloat(ligne.querySelector('.inv-long')?.value);
-      const qte      = parseInt(ligne.querySelector('.cmd-qte')?.value) || 1;
-      const lieu     = _lireLieu(ligne.querySelector('.cmd-lieu')) || '';
-
-      const dims    = _getDims(type, desig);
-      const poidsml = dims?.pml || 0;
-
-      for (let i = 0; i < qte; i++) {
-        const poidsBarre = poidsml > 0 ? Math.round(longueur * poidsml * 10) / 10 : null;
-
-        aCreer.push({
-          categorie: 'profil',
-          section_type: type,
-          designation: desig,
-          longueur_m: longueur,
-          poids_ml: poidsml,
-          poids_barre_kg: poidsBarre,
-          chantier_origine: chantier || null,
-          lieu_stockage: lieu,
-          disponibilite: chantier ? 'affecte' : 'disponible',
-          chantier_affectation: chantier || null,
-          classe_acier: classe || null,
-          ref_commande: refCmd || null,
-          fournisseur: fournisseur || null,
-          ..._statutNouvelAjout(session),
-          date_ajout: _dateAujourdhui(),
-          ajoute_par: session?.identifiant || 'inconnu',
-          commentaire: '',
-        });
-      }
-
-      resumeLignes.push({ type, desig, classe, chantier, longueur, qte });
-    }
-
-    const crees = await _creerElements(aCreer);
-    for (const b of crees) {
-      await _enregistrerHistorique(b.id, 'ENTREE', null, b.longueur_m, b.chantier_affectation, session?.identifiant || null, null, b.ref_commande, b.lieu_stockage || null);
-    }
     let rang = 0;
-    resumeLignes.forEach(r => { r.ids = crees.slice(rang, rang += r.qte).map(b => b.id); });
-
-    _fermerModale('m-ajout-profil');
-    _peuplerFiltres();
-    _filtrer();
-    _majBanniereRecents();
-
-    // Afficher le résumé interactif
-    const chantiersPris = [...new Set(resumeLignes.map(l => l.chantier).filter(Boolean))];
-    const chantier = chantiersPris.join(', ');
-    const enteteParts = [];
-    if (chantier)    enteteParts.push(`Chantier : <strong>${_e(chantier)}</strong>`);
-    if (refCmd)      enteteParts.push(`Réf. : <strong>${_e(refCmd)}</strong>`);
-    if (fournisseur) enteteParts.push(`Fournisseur : <strong>${_e(fournisseur)}</strong>`);
-    _afficherResumeReception(resumeLignes, {
-      titre: 'Réception enregistrée',
-      enteteParts,
-      filtreChamp: 'chantier',
-      filtreValeur: chantiersPris.length === 1 ? chantiersPris[0] : null,
+    const nb = lignes.reduce((n, l) => n + l.nb, 0), s = nb > 1 ? 's' : '', chantiers = [...new Set(lignes.map(l => l.chantier).filter(Boolean))];
+    _afficherResumeReception(lignes.map(l => ({ nom: tole ? `${_fr(l.epaisseur, 2)} mm ${_LABEL_TYPE_TOLE[l.type] || l.type}` : _libelleElement({ categorie: 'profil', section_type: l.type, designation: l.designation }),
+      taille: tole ? `${l.format.join(' × ')}${l.chute ? ' (chute)' : ''}` : `${_fr(l.longueur, 3)} m`, nuance: l.nuance, lieu: l.lieu, qte: l.nb,
+      ids: crees.slice(rang, rang += tole ? 1 : l.nb).map(b => b.id) })), {
+      titre: `${nb} ${tole ? 'tôle' : 'barre'}${s} ajoutée${s}`,
+      enteteParts: [[reserver ? 'Réservé à' : 'Chantier d\'origine', chantiers.map(_labelChantier).join(', ')], ['Fournisseur', fournisseur], ['BL', bl]]
+        .filter(([, v]) => v).map(([nom, v]) => `${nom} : <strong>${_e(v)}</strong>`),
+      voir: () => _voirAjouts(tole ? 'toles' : 'profils', crees.map(b => b.id)),
     });
   }
 
@@ -4834,11 +4029,11 @@ ${hasT ? `
    * Affiche le modal de résumé après un ajout de barres (réception de commande
    * ou ajout direct en inventaire). Permet à l'opérateur de noter les IDs et
    * de filtrer directement dans le stock.
-   * @param {Array} resumeLignes — [{ type, desig, classe, longueur, qte, ids }]
-   * @param {Object} opts — { titre, enteteParts: [string], filtreChamp: 'chantier'|'lieu', filtreValeur }
+   * @param {Array} resumeLignes — [{ nom, taille, nuance, lieu, qte, ids }]
+   * @param {Object} opts — { titre, enteteParts: [string], voir: function }
    */
   function _afficherResumeReception(resumeLignes, opts = {}) {
-    const { titre = 'Réception enregistrée', enteteParts = [], filtreChamp, filtreValeur } = opts;
+    const { titre, enteteParts, voir } = opts;
     const m = document.getElementById('m-reception-resume');
     if (!m) return;
 
@@ -4847,346 +4042,17 @@ ${hasT ? `
 
     // En-tête récapitulatif
     const entete = m.querySelector('#resume-entete');
-    entete.innerHTML = enteteParts.length
-      ? enteteParts.join(' &nbsp;·&nbsp; ')
-      : '<em>Aucune information complémentaire</em>';
+    entete.innerHTML = enteteParts.join(' &nbsp;·&nbsp; ');
+    entete.hidden = !enteteParts.length;
 
     // Tableau des lignes
     const tbody = m.querySelector('#resume-tbody');
-    tbody.innerHTML = '';
-    resumeLignes.forEach(({ type, desig, classe, longueur, qte, ids }) => {
-      const tr = document.createElement('tr');
-      const idBadges = ids.map(id => `<span class="chip-id">${_e(id)}</span>`).join(' ');
-      tr.innerHTML = `
-        <td><strong>${_e(type)}</strong></td>
-        <td>${_e(desig)}</td>
-        <td>${classe ? `<span class="badge-classe-acier">${_e(classe)}</span>` : '—'}</td>
-        <td>${longueur.toFixed(2)} m</td>
-        <td style="text-align:center">${qte}</td>
-        <td class="td-ids-resume">${idBadges}</td>
-      `;
-      tbody.appendChild(tr);
-    });
+    tbody.innerHTML = resumeLignes.map(l => `<tr><td><strong>${_e(l.nom)}</strong></td><td>${_e(l.taille)}</td><td>${_e(l.nuance) || '—'}</td><td>${_e(l.lieu) || 'Sans rangement'}</td>
+      <td style="text-align:center">${l.qte}</td><td class="td-ids-resume">${l.ids.map(id => `<span class="chip-id">${_e(id)}</span>`).join(' ')}</td></tr>`).join('');
 
-    // Bouton "Voir dans le stock"
-    const btnFiltrer = m.querySelector('#btn-resume-filtrer');
-    if (btnFiltrer) {
-      if (filtreChamp && filtreValeur && _filtresP[filtreChamp]) {
-        btnFiltrer.style.display = '';
-        btnFiltrer.onclick = () => {
-          _fermerModale('m-reception-resume');
-          _basculerOnglet('profils');
-          _filtresP[filtreChamp].clear(); _filtresP[filtreChamp].add(filtreValeur);
-          _filtrer();
-        };
-      } else {
-        btnFiltrer.style.display = 'none';
-      }
-    }
+    m.querySelector('#btn-resume-filtrer').onclick = () => { _fermerModale('m-reception-resume'); voir(); };
 
     _ouvrirModale('m-reception-resume');
-  }
-
-  /**
-   * Ajoute une ligne vide dans le tableau de saisie commande.
-   * @param {HTMLTableSectionElement} tbody
-   */
-  function _ajouterLigneCommande(tbody) {
-    if (!tbody) return;
-    const tr = document.createElement('tr');
-    tr.className = 'cmd-ligne';
-
-    // Select type
-    const selType = document.createElement('select');
-    selType.className = 'cmd-type';
-    _remplirSelectType(selType);
-
-    // Select désignation (vide au départ)
-    const selDesig = document.createElement('select');
-    selDesig.className = 'cmd-desig';
-    selDesig.innerHTML = '<option value="">— d\'abord le type —</option>';
-
-    // Select classe acier
-    const selClasse = document.createElement('select');
-    selClasse.className = 'cmd-classe';
-    ['', 'S235', 'S275', 'S355', 'S420', 'S460', 'S690'].forEach(v => {
-      const o = document.createElement('option');
-      o.value = v; o.textContent = v || '—';
-      selClasse.appendChild(o);
-    });
-
-    // Input longueur
-    const inpLong = document.createElement('input');
-    inpLong.type = 'number'; inpLong.className = 'cmd-longueur';
-    inpLong.placeholder = '6.00'; inpLong.step = '0.01'; inpLong.min = '0.01';
-
-    // Input quantité
-    const inpQte = document.createElement('input');
-    inpQte.type = 'number'; inpQte.className = 'cmd-qte';
-    inpQte.value = '1'; inpQte.min = '1'; inpQte.step = '1';
-
-    // Sélecteur lieu en cascade
-    const selLieu = document.createElement('span');
-    selLieu.className = 'cmd-lieu-csc lieu-cascade';
-    _monterSelecteurLieu(selLieu);
-
-    // Bouton suppression
-    const btnDel = document.createElement('button');
-    btnDel.type = 'button'; btnDel.className = 'btn-suppr-ligne'; btnDel.title = 'Supprimer';
-    btnDel.textContent = '✕';
-    btnDel.addEventListener('click', () => {
-      tr.remove();
-      // Toujours garder au moins une ligne
-      if (!tbody.querySelector('.cmd-ligne')) _ajouterLigneCommande(tbody);
-    });
-
-    [selType, selDesig, selClasse, inpLong, inpQte, selLieu, btnDel].forEach(el => {
-      const td = document.createElement('td');
-      td.appendChild(el);
-      tr.appendChild(td);
-    });
-
-    tbody.appendChild(tr);
-  }
-
-  /**
-   * Met à jour le select désignation d'une ligne commande après changement de type.
-   * @param {HTMLTableRowElement} tr
-   */
-  function _apMajDesigLigne(tr) {
-    const type     = tr.querySelector('.cmd-type')?.value;
-    const selDesig = tr.querySelector('.cmd-desig');
-    if (!selDesig) return;
-
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-    if (!type) return;
-
-    let desigs = [];
-    if (_sections?.standard) {
-      _sections.standard.forEach(f => {
-        f.sections.forEach(s => {
-          if (s.serie === type) {
-            const taille = s.desig.startsWith(type + ' ') ? s.desig.slice(type.length + 1) : s.desig;
-            if (!desigs.includes(taille)) desigs.push(taille);
-          }
-        });
-      });
-    }
-    if (!desigs.length) {
-      desigs = [...new Set(_data.barres.filter(b => b.categorie === 'profil' && b.section_type === type).map(b => b.designation))].sort((a, b) => parseFloat(a) - parseFloat(b));
-    }
-    desigs.forEach(d => {
-      const o = document.createElement('option');
-      o.value = d; o.textContent = d;
-      selDesig.appendChild(o);
-    });
-  }
-
-
-  /* ──────────────────────────────────────────────────────────────
-     INVENTAIRE — LIGNE PAR LIGNE
-     ────────────────────────────────────────────────────────────── */
-
-  function _ajouterLigneInventaire(list, modele) {
-    if (!list) return;
-    const ligne = document.createElement('div');
-    ligne.className = 'inv-ligne';
-
-    // ── Ligne 1 : Type | Désig | 🔍 | Longueur | Qté | Poids unitaire | ✕ ──
-    const row1 = document.createElement('div');
-    row1.className = 'inv-row-1';
-
-    const selType = document.createElement('select');
-    selType.className = 'inv-type inv-sel-type inv-ctrl';
-    selType.innerHTML = '<option value="">— Type —</option>';
-    _remplirSelectType(selType);
-
-    const selDesig = document.createElement('select');
-    selDesig.className = 'inv-desig inv-sel-desig inv-ctrl';
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-
-    const btnSchema = document.createElement('button');
-    btnSchema.type = 'button'; btnSchema.className = 'btn-inv-schema';
-    btnSchema.title = 'Voir schéma'; btnSchema.textContent = '🔍';
-    btnSchema.disabled = true;
-
-    const inpLong = document.createElement('input');
-    inpLong.type = 'number'; inpLong.className = 'inv-long inv-inp-long inv-ctrl';
-    inpLong.placeholder = 'Long. (m)'; inpLong.step = '0.1'; inpLong.min = '0.1';
-
-    const inpQte = document.createElement('input');
-    inpQte.type = 'number'; inpQte.className = 'inv-qte inv-ctrl';
-    inpQte.value = '1'; inpQte.min = '1'; inpQte.step = '1'; inpQte.title = 'Nombre de barres identiques';
-
-    const spanPoids = document.createElement('span');
-    spanPoids.className = 'inv-poids-cell';
-
-    const btnDel = document.createElement('button');
-    btnDel.type = 'button'; btnDel.className = 'btn-suppr-ligne'; btnDel.title = 'Supprimer';
-    btnDel.textContent = '✕';
-    btnDel.addEventListener('click', () => {
-      ligne.remove();
-      if (!list.querySelector('.inv-ligne')) _ajouterLigneInventaire(list);
-    });
-
-    [selType, selDesig, btnSchema, inpLong, inpQte, spanPoids, btnDel].forEach(el => row1.appendChild(el));
-
-    // ── Ligne 2 : Classe | Commentaire | Origine | Fournisseur | Réf. BL ──
-    const row2 = document.createElement('div');
-    row2.className = 'inv-row-2';
-
-    const selClasse = document.createElement('select');
-    selClasse.className = 'inv-classe inv-ctrl';
-    ['', 'S235', 'S275', 'S355', 'S420', 'S460', 'S690'].forEach(v => {
-      const o = document.createElement('option');
-      o.value = v; o.textContent = v || '— Classe —';
-      selClasse.appendChild(o);
-    });
-
-    const inpComm = document.createElement('input');
-    inpComm.type = 'text'; inpComm.className = 'inv-commentaire inv-ctrl';
-    inpComm.placeholder = 'Commentaire…';
-
-    const selOrigine = _creerPickerChantierCompact('inv-origine inv-ctrl');
-
-    const selFourn = document.createElement('select');
-    selFourn.className = 'inv-fournisseur inv-ctrl';
-    const fopts = `<option value="">— Fournisseur —</option>` +
-      [..._fournisseurs].sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr', { sensitivity: 'base' }))
-        .map(f => `<option value="${_e(f.nom)}">${_e(f.nom)}</option>`).join('');
-    selFourn.innerHTML = fopts;
-
-    const inpRef = document.createElement('input');
-    inpRef.type = 'text'; inpRef.className = 'inv-ref inv-ctrl';
-    inpRef.placeholder = 'Réf. BL / commande';
-
-    [selClasse, inpComm, selOrigine, selFourn, inpRef].forEach(el => row2.appendChild(el));
-
-    // ── Ligne 3 : N° prévu ──
-    const row3 = document.createElement('div');
-    row3.className = 'inv-row-3';
-
-    const spanId = document.createElement('span');
-    spanId.className = 'inv-id-cell';
-
-    row3.appendChild(spanId);
-
-    ligne.appendChild(row1);
-    ligne.appendChild(row2);
-    ligne.appendChild(row3);
-    list.appendChild(ligne);
-
-    // Reprend la section (type + désignation) de la ligne modèle, si fournie
-    if (modele) {
-      const typeModele  = modele.querySelector('.inv-type')?.value;
-      const desigModele = modele.querySelector('.inv-desig')?.value;
-      if (typeModele) {
-        selType.value = typeModele;
-        _apMajDesigLigneInv(ligne);
-        if (desigModele) {
-          selDesig.value = desigModele;
-          _majPoidsLigneInv(ligne);
-        }
-      }
-    }
-  }
-
-  function _ajouterLigneCommandeCard(list, modele) {
-    if (!list) return;
-    const ligne = document.createElement('div');
-    ligne.className = 'inv-ligne';
-
-    // ── Ligne 1 : Type | Désig | 🔍 | Long (m) | ✕ ──
-    const row1 = document.createElement('div');
-    row1.className = 'inv-row-1';
-
-    const selType = document.createElement('select');
-    selType.className = 'inv-type inv-sel-type inv-ctrl';
-    selType.innerHTML = '<option value="">— Type —</option>';
-    _remplirSelectType(selType);
-
-    const selDesig = document.createElement('select');
-    selDesig.className = 'inv-desig inv-sel-desig inv-ctrl';
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-
-    const btnSchema = document.createElement('button');
-    btnSchema.type = 'button'; btnSchema.className = 'btn-inv-schema';
-    btnSchema.title = 'Voir schéma'; btnSchema.textContent = '🔍';
-    btnSchema.disabled = true;
-
-    const inpLong = document.createElement('input');
-    inpLong.type = 'number'; inpLong.className = 'inv-long inv-inp-long inv-ctrl';
-    inpLong.placeholder = 'Long. (m)'; inpLong.step = '0.1'; inpLong.min = '0.1';
-
-    const inpQte = document.createElement('input');
-    inpQte.type = 'number'; inpQte.className = 'cmd-qte inv-ctrl';
-    inpQte.value = '1'; inpQte.min = '1'; inpQte.step = '1';
-    inpQte.placeholder = 'Qté';
-
-    const spanPoids = document.createElement('span');
-    spanPoids.className = 'inv-poids-cell';
-
-    const btnDel = document.createElement('button');
-    btnDel.type = 'button'; btnDel.className = 'btn-suppr-ligne'; btnDel.title = 'Supprimer';
-    btnDel.textContent = '✕';
-    btnDel.addEventListener('click', () => {
-      ligne.remove();
-      if (!list.querySelector('.inv-ligne')) _ajouterLigneCommandeCard(list);
-    });
-
-    [selType, selDesig, btnSchema, inpLong, inpQte, spanPoids, btnDel].forEach(el => row1.appendChild(el));
-
-    // ── Ligne 2 : Classe acier | Commentaire | Destination ──
-    const row2 = document.createElement('div');
-    row2.className = 'inv-row-2';
-
-    const selClasse = document.createElement('select');
-    selClasse.className = 'cmd-classe inv-ctrl';
-    ['', 'S235', 'S275', 'S355', 'S420', 'S460', 'S690'].forEach(v => {
-      const o = document.createElement('option');
-      o.value = v; o.textContent = v || '— Classe acier —';
-      selClasse.appendChild(o);
-    });
-
-    const inpComm = document.createElement('input');
-    inpComm.type = 'text'; inpComm.className = 'cmd-commentaire inv-ctrl';
-    inpComm.placeholder = 'Commentaire…';
-
-    const selChantier = _creerPickerChantierCompact('cmd-chantier inv-ctrl');
-
-    [selClasse, inpComm, selChantier].forEach(el => row2.appendChild(el));
-
-    // ── Ligne 3 : N° barre | Rangement ──
-    const row3 = document.createElement('div');
-    row3.className = 'inv-row-3';
-
-    const spanId = document.createElement('span');
-    spanId.className = 'inv-id-cell';
-
-    const lieuDiv = document.createElement('div');
-    lieuDiv.className = 'lieu-cascade cmd-lieu';
-    _monterSelecteurLieu(lieuDiv);
-
-    [spanId, lieuDiv].forEach(el => row3.appendChild(el));
-
-    ligne.appendChild(row1);
-    ligne.appendChild(row2);
-    ligne.appendChild(row3);
-    list.appendChild(ligne);
-
-    // Reprend la section (type + désignation) de la ligne modèle, si fournie
-    if (modele) {
-      const typeModele  = modele.querySelector('.inv-type')?.value;
-      const desigModele = modele.querySelector('.inv-desig')?.value;
-      if (typeModele) {
-        selType.value = typeModele;
-        _apMajDesigLigneInv(ligne);
-        if (desigModele) {
-          selDesig.value = desigModele;
-          _majPoidsLigneInv(ligne);
-        }
-      }
-    }
   }
 
   /**
@@ -5221,238 +4087,6 @@ ${hasT ? `
       selDesig.appendChild(o);
     });
   }
-
-  function _apMajDesigLigneInv(ligne) {
-    const type     = ligne.querySelector('.inv-type')?.value;
-    const selDesig = ligne.querySelector('.inv-desig');
-    if (!selDesig) return;
-    selDesig.innerHTML = '<option value="">— Désignation —</option>';
-    if (!type) { _majPoidsLigneInv(ligne); return; }
-    let desigs = [];
-    if (_sections?.standard) {
-      _sections.standard.forEach(f => {
-        f.sections.forEach(s => {
-          if (s.serie === type) {
-            const t = s.desig.startsWith(type + ' ') ? s.desig.slice(type.length + 1) : s.desig;
-            if (!desigs.includes(t)) desigs.push(t);
-          }
-        });
-      });
-    }
-    if (!desigs.length) {
-      desigs = [...new Set(
-        _data.barres.filter(b => b.categorie === 'profil' && b.section_type === type).map(b => b.designation)
-      )].sort((a, b) => parseFloat(a) - parseFloat(b));
-    }
-    desigs.forEach(d => { const o = document.createElement('option'); o.value = d; o.textContent = d; selDesig.appendChild(o); });
-    _majPoidsLigneInv(ligne);
-  }
-
-  function _majPoidsLigneInv(ligne) {
-    const type      = ligne.querySelector('.inv-type')?.value;
-    const desig     = ligne.querySelector('.inv-desig')?.value;
-    const long      = parseFloat(ligne.querySelector('.inv-long')?.value);
-    const spanPoids = ligne.querySelector('.inv-poids-cell');
-    const spanId    = ligne.querySelector('.inv-id-cell');
-    const btnSchema = ligne.querySelector('.btn-inv-schema');
-
-    if (btnSchema) {
-      btnSchema.disabled = !(type && desig);
-      if (type && desig) btnSchema.onclick = () => Stock.ouvrirFicheSection(type, desig);
-    }
-
-    // Poids (dans ligne 3)
-    if (spanPoids) {
-      const pml = _getDims(type, desig)?.pml || 0;
-      if (pml > 0 && !isNaN(long) && long > 0) {
-        spanPoids.textContent = (long * pml).toFixed(1) + ' kg';
-        spanPoids.style.color = 'var(--vert)';
-      } else {
-        spanPoids.textContent = '';
-        spanPoids.style.color = '#777';
-      }
-    }
-
-    // ID(s) — généré(s) dès que Type + Désig + Long sont remplis, mémorisé sur la carte
-    if (spanId) {
-      const pret = type && desig && !isNaN(long) && long > 0;
-      const qte  = Math.max(1, parseInt(ligne.querySelector('.inv-qte, .cmd-qte')?.value, 10) || 1);
-      if (pret) {
-        if (!ligne.dataset.idPrevu) {
-          const list = ligne.closest('.inv-barres-list');
-          const autresLignes = list
-            ? [...list.querySelectorAll('.inv-ligne')].filter(l => l !== ligne)
-            : [];
-          // Réserve la plage complète (base + qté-1) de chaque autre ligne déjà numérotée
-          const finsReservees = autresLignes
-            .filter(l => l.dataset.idPrevu)
-            .map(l => {
-              const base = parseInt(l.dataset.idPrevu.slice(1).split('-')[0], 10);
-              const q    = Math.max(1, parseInt(l.querySelector('.inv-qte, .cmd-qte')?.value, 10) || 1);
-              return isNaN(base) ? 0 : base + q - 1;
-            });
-          const numsExist = _data.barres
-            .filter(b => b.id && /^P\d/.test(b.id))
-            .map(b => parseInt(b.id.slice(1).split('-')[0], 10))
-            .filter(n => !isNaN(n));
-          const max = Math.max(0, ...numsExist, ...finsReservees);
-          ligne.dataset.idPrevu = `P${String(max + 1).padStart(4, '0')}`;
-        }
-        const base = parseInt(ligne.dataset.idPrevu.slice(1), 10);
-        if (qte > 1) {
-          const dernier = `P${String(base + qte - 1).padStart(4, '0')}`;
-          spanId.innerHTML = `<span class="inv-id-chip">${ligne.dataset.idPrevu} → ${dernier}</span>`;
-          spanId.title = Array.from({ length: qte }, (_, i) => `P${String(base + i).padStart(4, '0')}`).join(', ');
-        } else {
-          spanId.innerHTML = `<span class="inv-id-chip">${ligne.dataset.idPrevu}</span>`;
-          spanId.title = '';
-        }
-      } else {
-        delete ligne.dataset.idPrevu;
-        spanId.innerHTML = '';
-        spanId.title = '';
-      }
-    }
-  }
-
-  function _majSchemaBtn(ligne) {
-    const type  = ligne.querySelector('.inv-type')?.value;
-    const desig = ligne.querySelector('.inv-desig')?.value;
-    const btn   = ligne.querySelector('.btn-inv-schema');
-    if (!btn) return;
-    btn.disabled = !(type && desig);
-    if (type && desig) btn.onclick = () => Stock.ouvrirFicheSection(type, desig);
-  }
-
-  /* ──────────────────────────────────────────────────────────────
-     MODALE AJOUT TÔLE
-     ────────────────────────────────────────────────────────────── */
-
-  function _ouvrirModaleAjoutTole() {
-    const m = document.getElementById('m-ajout-tole');
-    if (!m) return;
-
-    // Réinitialiser
-    m.querySelectorAll('input[type="text"], input[type="number"], textarea').forEach(el => { el.value = ''; });
-    m.querySelectorAll('select').forEach(el => { el.selectedIndex = 0; });
-    const chute = m.querySelector('#at-chute');
-    if (chute) chute.checked = false;
-    // Remettre quantite à 1
-    const qty = m.querySelector('#at-quantite');
-    if (qty) qty.value = '1';
-
-    _monterSelecteurLieu(m.querySelector('#at-lieu'));
-    _monterPickerChantier('at-chantier-picker', 'at-chantier');
-    _majNoteStatut(m, '.at-note-statut');
-    _atMajApercu(m);
-
-    _ouvrirModale('m-ajout-tole');
-  }
-
-  /**
-   * Met à jour l'aperçu poids et dimensions dans la modale tôle
-   * @param {HTMLElement} m
-   */
-  function _atMajApercu(m) {
-    const ep  = parseFloat(m.querySelector('#at-epaisseur')?.value);
-    const lrg = parseFloat(m.querySelector('#at-largeur')?.value);
-    const lng = parseFloat(m.querySelector('#at-longueur')?.value);
-    const qty = parseInt(m.querySelector('#at-quantite')?.value) || 1;
-
-    const spanEp   = m.querySelector('#at-aff-ep');
-    const spanLrg  = m.querySelector('#at-aff-lrg');
-    const spanLng  = m.querySelector('#at-aff-lng');
-    const spanQty  = m.querySelector('#at-aff-qty');
-    const spanSurf = m.querySelector('#at-aff-surf');
-    const spanPds  = m.querySelector('#at-aff-poids');
-    const spanTot  = m.querySelector('#at-aff-total');
-
-    if (spanEp)  spanEp.textContent  = !isNaN(ep)  ? `${ep} mm`  : '—';
-    if (spanLrg) spanLrg.textContent = !isNaN(lrg) ? `${lrg} mm` : '—';
-    if (spanLng) spanLng.textContent = !isNaN(lng) ? `${lng} mm` : '—';
-    if (spanQty) spanQty.textContent = `${qty} pièce${qty > 1 ? 's' : ''}`;
-
-    if (!isNaN(lrg) && !isNaN(lng)) {
-      const sU = (lrg / 1000) * (lng / 1000);
-      if (spanSurf) { spanSurf.textContent = `${(sU * qty).toFixed(2)} m² (${sU.toFixed(2)}/pièce)`; spanSurf.style.color = 'var(--vert)'; }
-    } else {
-      if (spanSurf) { spanSurf.textContent = '—'; spanSurf.style.color = '#aaa'; }
-    }
-
-    // Poids = épaisseur(m) × largeur(m) × longueur(m) × densité acier (kg/m³ = 7850)
-    if (!isNaN(ep) && !isNaN(lrg) && !isNaN(lng)) {
-      const pU = (ep / 1000) * (lrg / 1000) * (lng / 1000) * 7850;
-      const pT = pU * qty;
-      if (spanPds) { spanPds.textContent = `${pU.toFixed(1)} kg`; spanPds.style.color = 'var(--vert)'; }
-      if (spanTot) { spanTot.textContent = `${pT.toFixed(1)} kg`; spanTot.style.color = 'var(--vert)'; }
-    } else {
-      if (spanPds) { spanPds.textContent = '—'; spanPds.style.color = '#aaa'; }
-      if (spanTot) { spanTot.textContent = '—'; spanTot.style.color = '#aaa'; }
-    }
-  }
-
-  /**
-   * Soumet le formulaire d'ajout de tôle
-   * @param {HTMLElement} m
-   */
-  async function _soumettreAjoutTole(m) {
-    const ep   = parseFloat(m.querySelector('#at-epaisseur')?.value);
-    const lrg  = parseFloat(m.querySelector('#at-largeur')?.value);
-    const lng  = parseFloat(m.querySelector('#at-longueur')?.value);
-    const qty  = parseInt(m.querySelector('#at-quantite')?.value) || 1;
-    const type    = m.querySelector('#at-type-tole')?.value?.trim() || '';
-    const classe  = m.querySelector('#at-classe')?.value?.trim() || null;
-    const refCmd  = m.querySelector('#at-ref-cmd')?.value?.trim() || '';
-    const isChute = m.querySelector('#at-chute')?.checked || false;
-    const chantier    = m.querySelector('#at-chantier')?.value?.trim();
-    const lieu        = _lireLieu(m.querySelector('#at-lieu'));
-    const dispo       = m.querySelector('#at-dispo')?.value || 'disponible';
-    const commentaire = m.querySelector('#at-commentaire')?.value?.trim() || '';
-
-    // Validation
-    if (isNaN(ep)  || ep  <= 0) return _signalerErreur(m, '#at-epaisseur',   'L\'épaisseur est obligatoire');
-    if (isNaN(lrg) || lrg <= 0) return _signalerErreur(m, '#at-largeur',     'La largeur est obligatoire');
-    if (isNaN(lng) || lng <= 0) return _signalerErreur(m, '#at-longueur',    'La longueur est obligatoire');
-    if (!type)                   return _signalerErreur(m, '#at-type-tole',   'Le type de tôle est obligatoire');
-
-    const session = Auth.getSession();
-
-    const poidsU = Math.round(((ep/1000)*(lrg/1000)*(lng/1000)*7850)*10)/10;
-    const poidsT = Math.round(poidsU * qty * 10) / 10;
-
-    const tole = {
-      categorie: 'tole',
-      type_tole: type,
-      classe_acier: classe,
-      epaisseur_mm: ep,
-      largeur_mm: lrg,
-      longueur_mm: lng,
-      quantite: qty,
-      is_chute: isChute,
-      ref_commande: refCmd || null,
-      poids_unitaire_kg: poidsU,
-      poids_total_kg: poidsT,
-      chantier_origine: chantier || 'Non renseigné',
-      lieu_stockage: lieu,
-      disponibilite: dispo,
-      chantier_affectation: null,
-      ..._statutNouvelAjout(session),
-      date_ajout: _dateAujourdhui(),
-      ajoute_par: session?.identifiant || 'inconnu',
-      commentaire
-    };
-
-    const [{ id: nouvelleId }] = await _creerElements([tole]);
-    await _enregistrerHistoriqueTole(nouvelleId, 'ENTREE', null, qty, chantier || null, session?.identifiant || null, commentaire || null, lieu || null);
-    _fermerModale('m-ajout-tole');
-    _peuplerFiltres();
-    _filtrer();
-    _majBanniereRecents();
-    _majAlerteSeuil();
-
-    _notif(`Tôle ${ep}mm (${_LABEL_TYPE_TOLE[type] || type}) ajoutée (${nouvelleId})`, 'succes');
-  }
-
 
   /* ──────────────────────────────────────────────────────────────
      MODALE SORTIE CHANTIER (tôle)
@@ -5679,6 +4313,7 @@ ${hasT ? `
 
     _fermerModale('m-sortie-tole');
     _sortieToleId = null;
+    _synSortiesCache = null;
     _peuplerFiltres();
     _filtrer();
     _majAlerteSeuil();
@@ -6295,11 +4930,18 @@ ${hasT ? `
     if (!demandeurInfo) return _notif('Le demandeur est obligatoire', 'erreur');
     if (!chantier)      return _signalerErreur(m, '#dem-chantier', 'Le chantier est obligatoire');
 
-    const nomComplet = [demandeurInfo.prenom, demandeurInfo.nom].filter(Boolean).join(' ');
+    const demande = await _creerDemande(idBarre, chantier, commentaire, demandeurInfo);
+    _fermerModale('m-demande');
+    _filtrer();
+    _majAlerteAttente();
+    _notif(`Demande ${demande.id} envoyée — en attente de validation admin`, 'info');
+  }
 
+  /** Enregistre une demande d'attribution et lui donne un numéro libre. */
+  async function _creerDemande(id, chantier, commentaire, demandeurInfo) {
     const demande = {
-      id_barre:         idBarre,
-      demandeur:        nomComplet,
+      id_barre:         id,
+      demandeur:        [demandeurInfo.prenom, demandeurInfo.nom].filter(Boolean).join(' '),
       demandeur_email:  demandeurInfo.email || null,
       demandeur_id:     demandeurInfo.id    || null,
       demandeur_nom:    demandeurInfo.nom   || null,
@@ -6325,10 +4967,14 @@ ${hasT ? `
     }
     _demandes.push(demande);
     _demandesToutes.push(demande);
-    _fermerModale('m-demande');
-    _filtrer();
     _majAlerteAttente();
-    _notif(`Demande ${demande.id} envoyée — en attente de validation admin`, 'info');
+    return demande;
+  }
+
+  /** Demandeur : le compte connecté. */
+  function _identiteCompte() {
+    const session = Auth.getSession(), [prenom, ...reste] = (session.nomComplet || '').split(' ');
+    return { prenom, nom: reste.join(' '), email: session.identifiant || null };
   }
 
 
@@ -6340,292 +4986,43 @@ ${hasT ? `
    * Ouvre la fiche détail d'une tôle
    * @param {string} id
    */
-  async function ouvrirDetailTole(id, opts = {}) {
-    _selection = _parId(id);
-    if (!_selection) return;
-    const m = document.getElementById('m-detail-tole');
-    if (!m) return;
-    const t = _selection;
-
-    // Reset all fiche-info-item visibility
-    m.querySelectorAll('.fiche-info-item').forEach(el => el.style.display = '');
-
-    // Titre
-    const titre = m.querySelector('.modale-titre');
-    if (titre) titre.textContent = `Fiche tôle — ${t.id}`;
-
-    // Badge dispo + chute
-    const zoneDispo = m.querySelector('#dtole-dispo');
-    if (zoneDispo) {
-      const chuteChip = t.is_chute ? ' <span class="chip-chute">chute</span>' : '';
-      zoneDispo.innerHTML = _badgeDispo(t) + chuteChip;
-    }
-
-    // Détail de la demande d'attribution en cours, s'il y en a une
-    const demZoneT = m.querySelector('#dtole-demande-info');
-    const demandeEnCoursT = _demandes.find(d => d.id_barre === t.id);
-    if (demZoneT) {
-      demZoneT.style.display = demandeEnCoursT ? '' : 'none';
-      if (demandeEnCoursT) {
-        _afficherInfo(m, '#dtole-dem-demandeur',   demandeEnCoursT.demandeur || '—');
-        _afficherInfo(m, '#dtole-dem-destination', _labelChantier(demandeEnCoursT.chantier_demande) || demandeEnCoursT.chantier_demande || '—');
-        _afficherInfo(m, '#dtole-dem-date',        _fmtDateHeure(demandeEnCoursT.date_demande));
-        _afficherInfo(m, '#dtole-dem-commentaire', demandeEnCoursT.commentaire || '—');
-      }
-    }
-
-    // Infos (textContent pour le texte, innerHTML pour le badge type)
-    const surf = _surfaceTole(t);
-    const typeEl = m.querySelector('#dtole-type');
-    if (typeEl) typeEl.innerHTML = _badgeTypeTole(t.type_tole);
-    const classeEl = m.querySelector('#dtole-classe');
-    if (classeEl) classeEl.innerHTML = t.classe_acier ? `<span class="badge-classe-acier">${_e(t.classe_acier)}</span>` : '—';
-    _afficherInfo(m, '#dtole-epaisseur',    `${t.epaisseur_mm} mm`);
-    _afficherInfo(m, '#dtole-largeur',      `${t.largeur_mm} mm`);
-    _afficherInfo(m, '#dtole-longueur',     `${t.longueur_mm} mm`);
-    _afficherInfo(m, '#dtole-quantite',     `${t.quantite} pièce${t.quantite !== 1 ? 's' : ''}`);
-    _afficherInfo(m, '#dtole-surface',      `${(surf * (t.quantite || 1)).toFixed(2)} m²  (${surf.toFixed(2)} m²/pièce)`);
-    _afficherInfo(m, '#dtole-poids-u',      t.poids_unitaire_kg != null ? `${t.poids_unitaire_kg.toFixed(1)} kg` : '—');
-    _afficherInfo(m, '#dtole-poids-t',      t.poids_total_kg    != null ? `${t.poids_total_kg.toFixed(1)} kg`    : '—');
-    _afficherInfo(m, '#dtole-chantier',     t.chantier_origine     ? (_labelChantier(t.chantier_origine)     || t.chantier_origine)     : '—');
-    _afficherInfo(m, '#dtole-chantier-aff', t.chantier_affectation ? (_labelChantier(t.chantier_affectation) || t.chantier_affectation) : '—');
-    _afficherInfo(m, '#dtole-lieu',         t.lieu_stockage  || '—');
-    _afficherInfo(m, '#dtole-ref',          t.ref_commande   || '—');
-    _afficherInfo(m, '#dtole-date',         _fmtDateHeure(t.date_ajout));
-    _afficherInfo(m, '#dtole-commentaire',  t.commentaire    || '—');
-
-    // Boutons
-    const canModif = Auth.hasRight('can_edit');
-    const btnModif = m.querySelector('#dtole-btn-modifier');
-    if (btnModif) {
-      btnModif.style.display = (!opts.readOnly && canModif) ? '' : 'none';
-      btnModif.onclick = () => { _fermerModale('m-detail-tole'); ouvrirModification(id); };
-    }
-    const btnSortie = m.querySelector('#dtole-btn-sortie');
-    if (btnSortie) {
-      const canSortie = !opts.readOnly && canModif && (t.quantite ?? 0) > 0;
-      btnSortie.style.display = canSortie ? '' : 'none';
-      btnSortie.onclick = () => { _fermerModale('m-detail-tole'); _ouvrirSortieTole(id); };
-    }
-
-    // Nouvel ajout en attente OU demande d'attribution en cours : Valider / Refuser (admin)
-    const ajoutEnAttenteT = t.statut === 'en_attente';
-    const idAValiderT = ajoutEnAttenteT ? t.id : demandeEnCoursT?.id;
-    const adminT = Auth.hasRight('can_validate');
-    const btnValiderT = m.querySelector('#dtole-btn-valider');
-    if (btnValiderT) {
-      btnValiderT.style.display = (!opts.readOnly && adminT && idAValiderT) ? '' : 'none';
-      btnValiderT.onclick = () => { _fermerModale('m-detail-tole'); validerElement(idAValiderT); };
-    }
-    const btnRefuserT = m.querySelector('#dtole-btn-refuser');
-    if (btnRefuserT) {
-      btnRefuserT.style.display = (!opts.readOnly && adminT && idAValiderT) ? '' : 'none';
-      btnRefuserT.onclick = () => { _fermerModale('m-detail-tole'); refuserElement(idAValiderT); };
-    }
-
-    // Champs conditionnels en mode lecture seule (depuis bilan)
-    if (opts.readOnly) {
-      if (t.statut === 'archivee') {
-        const lieuEl = m.querySelector('#dtole-lieu');
-        if (lieuEl) lieuEl.closest('.fiche-info-item').style.display = 'none';
-        const chAffEl = m.querySelector('#dtole-chantier-aff');
-        if (chAffEl) chAffEl.closest('.fiche-info-item').style.display = 'none';
-      }
-    }
-
-    // Ouvre la modale et charge l'historique en bas
-    const zoneHist = m.querySelector('#dtole-historique');
-    if (zoneHist) zoneHist.innerHTML = '<div style="padding:10px 0;text-align:center;color:#aaa;font-style:italic;font-size:12px">Chargement de l\'historique…</div>';
-    _ouvrirModale('m-detail-tole');
-    if (zoneHist) {
-      try {
-        const racineId = _trouverRacineTole(id);
-        const racine   = _parId(racineId);
-        const arbre    = _construireArbreTole(racineId);
-        const lignes   = await window.SB.lireHistoriqueParBarre(id);
-        zoneHist.innerHTML = _htmlFamilleTole(racine || { id: racineId }, arbre, id)
-                           + _htmlSectionJournalTole(id, lignes);
-      } catch {
-        zoneHist.innerHTML = '<div style="padding:10px 0;text-align:center;color:var(--rouge);font-size:12px">Impossible de charger l\'historique.</div>';
-      }
-    }
+  function ouvrirDetailTole(id, { onglet } = {}) {
+    const t = _selection = _parId(id), m = document.getElementById('m-detail-tole');
+    if (!t) return;
+    _bouton('dtole-btn-sortie', Auth.hasRight('can_edit') && t.statut === 'valide' && t.quantite > 0, () => { _fermerModale(m.id); _ouvrirSortieTole(id); });
+    _boutonsValidation('dtole', t, m);
+    _ouvrirFiche(m, t, onglet);
   }
 
+  function _bouton(id, visible, action) {
+    const b = document.getElementById(id);
+    b.style.display = visible ? '' : 'none';
+    b.onclick = action;
+  }
 
-  async function ouvrirDetailProfil(id, opts = {}) {
-    _selection = _parId(id);
-    if (!_selection) return;
-    const m = document.getElementById('m-detail-profil');
-    if (!m) return;
-    const b = _selection;
+  /** Ajout en attente, ou demande en cours : Valider / Refuser (administration). */
+  function _boutonsValidation(prefixe, b, m) {
+    const id = b.statut === 'en_attente' ? b.id : _demandes.find(d => d.id_barre === b.id)?.id, visible = Auth.hasRight('can_validate') && !!id;
+    _bouton(`${prefixe}-btn-valider`, visible, () => { _fermerModale(m.id); validerElement(id); });
+    _bouton(`${prefixe}-btn-refuser`, visible, () => { _fermerModale(m.id); refuserElement(id); });
+  }
 
-    // Reset all fiche-info-item visibility
-    m.querySelectorAll('.fiche-info-item').forEach(el => el.style.display = '');
-    // Reset display from edit/utiliser modes
-    ['#dprofil-dispo', '.fiche-infos', '#dprofil-historique'].forEach(sel => {
-      const el = m.querySelector(sel); if (el) el.style.display = '';
-    });
-    const ubZone = m.querySelector('#dprofil-utiliser-zone');
-    if (ubZone) ubZone.style.display = 'none';
+  function ouvrirDetailProfil(id, { onglet } = {}) {
+    const b = _selection = _parId(id), m = document.getElementById('m-detail-profil');
+    if (!b) return;
+    m.querySelector('#dprofil-utiliser-zone').style.display = 'none';
+    // Champs du formulaire « Modifier »
+    _afficherInfo(m, '#dprofil-poids',      _poidsEffectifProfil(b) ? `${_poidsEffectifProfil(b).toFixed(1)} kg` : '—');
+    _afficherInfo(m, '#dprofil-ajoute-par', b.ajoute_par || '—');
+    _afficherInfo(m, '#dprofil-date',       _fmtDateHeure(b.date_ajout));
 
-    const titre = m.querySelector('.modale-titre');
-    if (titre) titre.textContent = `Fiche profilé — ${b.id}`;
-
-    const zoneDispo = m.querySelector('#dprofil-dispo');
-    if (zoneDispo) zoneDispo.innerHTML = _badgeDispo(b);
-
-    // Détail de la demande d'attribution en cours, s'il y en a une
-    const demZone = m.querySelector('#dprofil-demande-info');
-    const demandeEnCours = _demandes.find(d => d.id_barre === b.id);
-    if (demZone) {
-      demZone.style.display = demandeEnCours ? '' : 'none';
-      if (demandeEnCours) {
-        _afficherInfo(m, '#dprofil-dem-demandeur',   demandeEnCours.demandeur || '—');
-        _afficherInfo(m, '#dprofil-dem-destination', _labelChantier(demandeEnCours.chantier_demande) || demandeEnCours.chantier_demande || '—');
-        _afficherInfo(m, '#dprofil-dem-date',        _fmtDateHeure(demandeEnCours.date_demande));
-        _afficherInfo(m, '#dprofil-dem-commentaire', demandeEnCours.commentaire || '—');
-      }
-    }
-
-    const typeEl = m.querySelector('#dprofil-type');
-    if (typeEl) typeEl.textContent = b.section_type || '—';
-    _afficherInfo(m, '#dprofil-designation', b.designation || '—');
-    _afficherInfo(m, '#dprofil-longueur',    b.longueur_m != null ? `${parseFloat(b.longueur_m).toFixed(2)} m` : '—');
-    const poids = _poidsEffectifProfil(b);
-    _afficherInfo(m, '#dprofil-poids',       poids > 0 ? `${poids.toFixed(1)} kg` : '—');
-    const classeEl = m.querySelector('#dprofil-classe');
-    if (classeEl) classeEl.innerHTML = b.classe_acier ? `<span class="badge-classe-acier">${_e(b.classe_acier)}</span>` : '—';
-    _afficherInfo(m, '#dprofil-chantier-aff',  b.chantier_affectation ? (_labelChantier(b.chantier_affectation) || b.chantier_affectation) : '—');
-    _afficherInfo(m, '#dprofil-chantier-orig', b.chantier_origine     ? (_labelChantier(b.chantier_origine)     || b.chantier_origine)     : '—');
-    _afficherInfo(m, '#dprofil-lieu',          b.lieu_stockage  || '—');
-    _afficherInfo(m, '#dprofil-ref',           b.ref_commande   || '—');
-    _afficherInfo(m, '#dprofil-fournisseur',   b.fournisseur    || '—');
-    _afficherInfo(m, '#dprofil-ajoute-par',    b.ajoute_par     || '—');
-    _afficherInfo(m, '#dprofil-date',          _fmtDateHeure(b.date_ajout));
-    _afficherInfo(m, '#dprofil-commentaire',   b.commentaire    || '—');
-
-    // Schéma collapsible
-    const btnToggle = m.querySelector('#dprofil-toggle-schema');
-    const zoneSchema = m.querySelector('#dprofil-schema');
-    const svgZone   = m.querySelector('#dprofil-svg-zone');
-    const dimsZone  = m.querySelector('#dprofil-dims-zone');
-    if (btnToggle && zoneSchema) {
-      const sec = _getDims(b.section_type, b.designation);
-      if (sec || b.section_type) {
-        btnToggle.style.display = '';
-        // Reset to collapsed state on each open
-        zoneSchema.style.display = 'none';
-        btnToggle.textContent = '▶ Voir schéma et caractéristiques';
-        if (svgZone) { svgZone.dataset.loaded = ''; svgZone.innerHTML = ''; }
-        if (dimsZone) dimsZone.innerHTML = '';
-        btnToggle.onclick = () => {
-          const open = zoneSchema.style.display !== 'none';
-          zoneSchema.style.display = open ? 'none' : 'flex';
-          btnToggle.textContent = open ? '▶ Voir schéma et caractéristiques' : '▼ Masquer schéma et caractéristiques';
-          if (!open && svgZone && !svgZone.dataset.loaded) {
-            const PHOTOS = {
-              'IPE':'../assets/profils/IPE.png','IPE A':'../assets/profils/IPEA.png',
-              'IPE AA':'../assets/profils/IPEAA.png','IPE O':'../assets/profils/IPEO.png',
-              'IPN':'../assets/profils/IPN.png','HEA':'../assets/profils/HEA.png',
-              'HEA A':'../assets/profils/HEAA.png','HEB':'../assets/profils/HEB.png',
-              'HEM':'../assets/profils/HEM.png','UPN':'../assets/profils/UPN.png',
-              'UPE':'../assets/profils/UPE.png','L égale':'../assets/profils/Le.png',
-              'L inégale':'../assets/profils/Li.png','Plat':'../assets/profils/Plat.png',
-              'SHS':'../assets/profils/SHS chaud.png','SHS chaud':'../assets/profils/SHS chaud.png',
-              'SHS froid':'../assets/profils/SHS froid.png','RHS':'../assets/profils/RHS chaud.png',
-              'RHS chaud':'../assets/profils/RHS chaud.png','RHS froid':'../assets/profils/RHS froid.png',
-              'CHS':'../assets/profils/CHS chaud.png','CHS chaud':'../assets/profils/CHS chaud.png',
-              'CHS froid':'../assets/profils/CHS froid.png',
-            };
-            const imgKey = sec?.fabrication ? `${b.section_type} ${sec.fabrication}` : b.section_type;
-            const imgSrc = PHOTOS[imgKey] || PHOTOS[b.section_type] || null;
-            const showSvg = () => { svgZone.innerHTML = profilSvgCote(sec || { serie: b.section_type }, 190, 190); };
-            if (imgSrc) {
-              svgZone.innerHTML = `<img alt="${_e(b.section_type)}" style="max-width:100%;max-height:190px;object-fit:contain;display:block;margin:0 auto;cursor:zoom-in;" onclick="profilZoomImage(this)">`;
-              const img = svgZone.querySelector('img');
-              if (img) { img.onerror = showSvg; img.src = imgSrc; }
-            } else { showSvg(); }
-            if (dimsZone) dimsZone.innerHTML = sec ? profilDimsTableau(sec) : '<div style="color:#aaa;font-size:12px">Dimensions non disponibles</div>';
-            svgZone.dataset.loaded = '1';
-          }
-        };
-      } else {
-        btnToggle.style.display = 'none';
-        zoneSchema.style.display = 'none';
-      }
-    }
-
-    const canModif = Auth.hasRight('can_edit');
-    const btnModif = m.querySelector('#dprofil-btn-modifier');
-    if (btnModif) {
-      btnModif.style.display = (!opts.readOnly && canModif) ? '' : 'none';
-      btnModif.onclick = () => _entrerEditionFicheProfil(id, m);
-    }
-    const btnUtiliser = m.querySelector('#dprofil-btn-utiliser');
-    if (btnUtiliser) {
-      const canUtiliser = !opts.readOnly && canModif && b.statut === 'valide' && (b.longueur_m || 0) > 0;
-      btnUtiliser.style.display = canUtiliser ? '' : 'none';
-      btnUtiliser.onclick = () => _entrerModeUtiliserFicheProfil(id, m);
-    }
-    // Nouvel ajout en attente OU demande d'attribution en cours : Valider / Refuser (admin)
-    const demandeActif  = _demandes.find(d => d.id_barre === b.id);
-    const ajoutEnAttente = b.statut === 'en_attente';
-    const idAValider = ajoutEnAttente ? b.id : demandeActif?.id;
-    const admin = Auth.hasRight('can_validate');
-    const btnValider = m.querySelector('#dprofil-btn-valider');
-    if (btnValider) {
-      btnValider.style.display = (!opts.readOnly && admin && idAValider) ? '' : 'none';
-      btnValider.onclick = () => { _fermerModale('m-detail-profil'); validerElement(idAValider); };
-    }
-    const btnRefuser = m.querySelector('#dprofil-btn-refuser');
-    if (btnRefuser) {
-      btnRefuser.style.display = (!opts.readOnly && admin && idAValider) ? '' : 'none';
-      btnRefuser.onclick = () => { _fermerModale('m-detail-profil'); refuserElement(idAValider); };
-    }
-    const btnDemander = m.querySelector('#dprofil-btn-demander');
-    if (btnDemander) {
-      const sessionDp = Auth.getSession();
-      const canDemander = !opts.readOnly && !canModif && b.statut !== 'en_attente' && !demandeActif
-        && sessionDp && !sessionDp.anonyme;
-      btnDemander.style.display = canDemander ? '' : 'none';
-      btnDemander.disabled = b.disponibilite !== 'disponible';
-      btnDemander.onclick = () => { _fermerModale('m-detail-profil'); ouvrirDemande(id); };
-    }
-    // Boutons mode édition (toujours cachés à l'ouverture)
-    ['dprofil-btn-annuler', 'dprofil-btn-enregistrer'].forEach(bid => {
-      const el = m.querySelector('#' + bid);
-      if (el) el.style.display = 'none';
-    });
-
-    // Champs conditionnels en mode lecture seule (depuis bilan)
-    if (opts.readOnly) {
-      if (b.statut === 'archivee') {
-        const lieuEl = m.querySelector('#dprofil-lieu');
-        if (lieuEl) lieuEl.closest('.fiche-info-item').style.display = 'none';
-        const chAffEl = m.querySelector('#dprofil-chantier-aff');
-        if (chAffEl) chAffEl.closest('.fiche-info-item').style.display = 'none';
-      }
-    }
-
-    const zoneHist = m.querySelector('#dprofil-historique');
-    if (zoneHist) zoneHist.innerHTML = '<div style="padding:10px 0;text-align:center;color:#aaa;font-style:italic;font-size:12px">Chargement de l\'historique…</div>';
-    _ouvrirModale('m-detail-profil');
-    if (zoneHist) {
-      try {
-        const racineId = _trouverRacineTole(id);
-        const racine   = _parId(racineId);
-        const arbre    = _construireArbreTole(racineId);
-        const lignes   = await window.SB.lireHistoriqueParBarre(id);
-        zoneHist.innerHTML =
-          _htmlFamilleBarre(racine || { id: racineId }, arbre, id) +
-          `<div class="tole-journal-section">
-            <div class="tole-journal-titre">Journal des opérations — ${_e(id)}</div>
-            ${_htmlTableauHistorique(lignes)}
-          </div>`;
-      } catch {
-        zoneHist.innerHTML = '<div style="padding:10px 0;text-align:center;color:var(--rouge);font-size:12px">Impossible de charger l\'historique.</div>';
-      }
-    }
+    const modif = Auth.hasRight('can_edit'), session = Auth.getSession();
+    _bouton('dprofil-btn-utiliser', modif && b.statut === 'valide' && b.longueur_m > 0, () => _entrerModeUtiliserFicheProfil(id, m));
+    _bouton('dprofil-btn-demander', !modif && session && !session.anonyme && b.statut === 'valide' && !_demandes.some(d => d.id_barre === id), () => { _fermerModale(m.id); ouvrirDemande(id); });
+    document.getElementById('dprofil-btn-demander').disabled = b.disponibilite !== 'disponible';
+    _boutonsValidation('dprofil', b, m);
+    ['dprofil-btn-annuler', 'dprofil-btn-enregistrer'].forEach(x => _bouton(x, false, null));
+    _ouvrirFiche(m, b, onglet);
   }
 
   /* ──────────────────────────────────────────────────────────────
@@ -6636,8 +5033,14 @@ ${hasT ? `
     const b = _parId(id);
     if (!b) return;
 
+    m.classList.remove('fiche-vue');
+    m.classList.add('fiche-saisie');
+    m.querySelector('.modale-titre').textContent = `Modifier ${b.section_type} ${b.designation}, ${b.id}`;
+    m.querySelector('.fiche-infos').style.display = '';
+    m.querySelector('.modale-footer').hidden = false;
+
     // Passer les boutons en mode édition
-    ['dprofil-btn-fermer', 'dprofil-btn-modifier', 'dprofil-btn-utiliser', 'dprofil-btn-demander']
+    ['dprofil-btn-utiliser', 'dprofil-btn-demander', 'dprofil-btn-valider', 'dprofil-btn-refuser']
       .forEach(bid => { const el = m.querySelector('#' + bid); if (el) el.style.display = 'none'; });
     const btnEnreg = m.querySelector('#dprofil-btn-enregistrer');
     const btnAnn   = m.querySelector('#dprofil-btn-annuler');
@@ -6824,15 +5227,14 @@ ${hasT ? `
     const b = _parId(id);
     if (!b) return;
 
-    // Masquer le contenu fiche, afficher la zone utiliser
-    ['.fiche-infos', '#dprofil-dispo', '#dprofil-toggle-schema', '#dprofil-schema', '#dprofil-historique']
-      .forEach(sel => { const el = m.querySelector(sel); if (el) el.style.display = 'none'; });
+    m.classList.remove('fiche-vue');
+    m.classList.add('fiche-saisie');
+    m.querySelector('.fiche-infos').style.display = 'none';
     const ubZone = m.querySelector('#dprofil-utiliser-zone');
     if (ubZone) ubZone.style.display = '';
 
     // Boutons
-    ['dprofil-btn-fermer', 'dprofil-btn-modifier', 'dprofil-btn-utiliser',
-      'dprofil-btn-demander', 'dprofil-btn-enregistrer']
+    ['dprofil-btn-utiliser', 'dprofil-btn-demander', 'dprofil-btn-refuser', 'dprofil-btn-enregistrer']
       .forEach(bid => { const el = m.querySelector('#' + bid); if (el) el.style.display = 'none'; });
     const btnAnn = m.querySelector('#dprofil-btn-annuler');
     const btnVal = m.querySelector('#dprofil-btn-valider');
@@ -6841,7 +5243,7 @@ ${hasT ? `
 
     // Titre
     const titre = m.querySelector('.modale-titre');
-    if (titre) titre.textContent = `Utiliser — ${b.section_type} ${b.designation}`;
+    if (titre) titre.textContent = `Sortir — ${b.section_type} ${b.designation}`;
 
     // Chips info
     const infoEl = m.querySelector('#dprofil-ub-info');
@@ -7417,14 +5819,6 @@ ${hasT ? `
       .join(' · ');
   }
 
-  /** Affiche le détail d'une opération (un champ modifié par ligne), sous le badge d'opération. */
-  function _htmlDetailsLignes(details) {
-    if (!details) return '';
-    return details.split(' · ')
-      .map(d => `<div style="font-size:11px;color:#888;margin-top:2px;white-space:nowrap">${_e(d)}</div>`)
-      .join('');
-  }
-
   /**
    * Enregistre une entrée dans lbf_barres_historique (non-bloquant).
    * En cas d'erreur Supabase, l'opération est ignorée silencieusement.
@@ -7475,7 +5869,7 @@ ${hasT ? `
         longueur_apres_m: qtyApres  ?? null,
         chantier:         chantier  || null,
         operateur:        operateur || null,
-        valide_par:       commentaire || null,
+        valide_par:       null,
         commentaire:      commentaire || null,
         lieu:             lieu       || null,
         details:          details    || null,
@@ -7486,367 +5880,17 @@ ${hasT ? `
     }
   }
 
-  /**
-   * Trouve la tôle racine d'une famille à partir d'un ID quelconque.
-   * Remonte la hiérarchie des IDs jusqu'à trouver une tôle sans parent en base.
-   */
-  function _trouverRacineTole(id) {
-    const allItems = _data?.barres || [];
-    let current = id;
-    while (true) {
-      const match = current.match(/^(.+)-(\d+)$/);
-      if (!match) break;
-      const parentId = match[1];
-      if (allItems.some(b => b.id === parentId)) {
-        current = parentId;
-      } else {
-        break;
-      }
-    }
-    return current;
-  }
-
-  /**
-   * Construit récursivement l'arbre des descendants d'une tôle.
-   * @returns {Array} [{item, children:[…]}]
-   */
-  function _construireArbreTole(rootId) {
-    const allItems = _data?.barres || [];
-    const prefix   = rootId + '-';
-    const children = allItems
-      .filter(b => b.id && b.id.startsWith(prefix) && /^\d+$/.test(b.id.slice(prefix.length)))
-      .sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
-    return children.map(child => ({ item: child, children: _construireArbreTole(child.id) }));
-  }
-
-  /**
-   * Ouvre la modale d'historique pour une tôle.
-   * Affiche l'arbre complet de la famille depuis la racine + journal de l'élément cliqué.
-   */
-  async function ouvrirHistoriqueTole(id) {
-    const tole    = _parId(id);
-    const titreEl = document.getElementById('hist-titre');
-    if (titreEl) {
-      titreEl.textContent = tole
-        ? `Historique — ${id} · ${tole.epaisseur_mm} mm ${_LABEL_TYPE_TOLE[tole.type_tole] || tole.type_tole || ''} ${tole.largeur_mm}×${tole.longueur_mm} mm`
-        : `Historique — ${id}`;
-    }
-    const contenu = document.getElementById('hist-contenu');
-    if (contenu) contenu.innerHTML = '<div style="padding:24px;text-align:center;color:#aaa;font-style:italic">Chargement…</div>';
+  /** Historique d'une barre ou d'une tôle : dans sa fiche, ou seul si elle n'existe plus. */
+  async function _ouvrirHistorique(id) {
+    const b = _parId(id);
+    if (b) return b.categorie === 'tole' ? ouvrirDetailTole(id, { onglet: 'historique' }) : ouvrirDetailProfil(id, { onglet: 'historique' });
+    const z = document.getElementById('hist-contenu');
+    document.getElementById('hist-titre').textContent = `Historique de ${id}`;
+    z.innerHTML = '<p class="fv-vide">Chargement…</p>';
     _ouvrirModale('m-historique-barre');
-
-    try {
-      const racineId = _trouverRacineTole(id);
-      const racine   = _parId(racineId);
-      const arbre    = _construireArbreTole(racineId);
-      const lignes   = await window.SB.lireHistoriqueParBarre(id);
-
-      if (contenu) {
-        contenu.innerHTML =
-          _htmlFamilleTole(racine || { id: racineId }, arbre, id) +
-          _htmlSectionJournalTole(id, lignes);
-      }
-    } catch(e) {
-      console.error('[Stock] Erreur chargement historique tôle :', e);
-      if (contenu) contenu.innerHTML = '<div style="padding:24px;text-align:center;color:var(--rouge)">Impossible de charger l\'historique.</div>';
-    }
+    try { z.innerHTML = Fiche.htmlMouvements(CalculsFiche.mouvements(await window.SB.lireHistoriqueParBarre(id), { categorie: /^T/.test(id) ? 'tole' : 'profil' })); }
+    catch (err) { console.error('[Stock]', err); z.innerHTML = '<p class="ad-erreur" role="alert">Historique illisible : vérifiez la connexion.</p>'; }
   }
-
-  /** Bloc arbre famille tôle. */
-  function _htmlFamilleTole(racine, arbre, currentId) {
-    const enStock   = racine.quantite ?? 0;
-    const nbSorties = arbre.length;
-    const typeLabel = _LABEL_TYPE_TOLE[racine.type_tole] || racine.type_tole || '';
-    const dim       = racine.largeur_mm ? `${racine.largeur_mm}×${racine.longueur_mm} mm` : '';
-
-    let statsHtml = '';
-    if (nbSorties > 0 || enStock > 0) {
-      statsHtml = `<span class="tole-famille-stats">${nbSorties} sortie${nbSorties !== 1 ? 's' : ''} · ${enStock} en stock</span>`;
-    }
-
-    let h = `<div class="tole-famille">
-      <div class="tole-famille-header">
-        <strong>${_e(racine.id)}</strong>
-        <span>${_e(racine.epaisseur_mm)} mm ${_e(typeLabel)} ${_e(dim)}</span>
-        ${statsHtml}
-      </div>`;
-
-    if (!arbre.length) {
-      h += `<div style="padding:10px 14px;color:#aaa;font-size:12px;font-style:italic">Aucune sortie enregistrée.</div>`;
-    } else {
-      h += `<table class="hist-table" style="margin-top:0">
-        <thead><tr>
-          <th>ID</th><th>Chantier</th><th>Dimensions</th><th>Statut</th><th>Date sortie</th>
-        </tr></thead>
-        <tbody>${_htmlNoeudsTole(arbre, currentId, 0)}</tbody>
-      </table>`;
-    }
-    return h + `</div>`;
-  }
-
-  /** Rendu récursif des lignes de l'arbre tôle. */
-  function _htmlNoeudsTole(noeuds, currentId, niveau) {
-    return noeuds.map(({ item, children }) => {
-      const isCurrent = item.id === currentId;
-      const indent    = niveau > 0
-        ? `<span class="tole-arbre-indent">${'&nbsp;&nbsp;&nbsp;&nbsp;'.repeat(niveau - 1)}└─&nbsp;</span>`
-        : '';
-
-      const chantier = _e(_labelChantier(item.chantier_affectation) || item.chantier_affectation || '—');
-      const dim      = item.largeur_mm ? `${item.largeur_mm}×${item.longueur_mm}` : '—';
-
-      // Surface consommée = aire de cette tôle − somme des aires des chutes directes
-      let surfHtml = '';
-      if (children.length && item.largeur_mm && item.longueur_mm) {
-        const surfItem   = item.largeur_mm * item.longueur_mm * (item.quantite || 1);
-        const surfChutes = children.reduce((s, c) =>
-          s + (c.item.largeur_mm || 0) * (c.item.longueur_mm || 0) * (c.item.quantite || 1), 0);
-        const surfCons   = (surfItem - surfChutes) / 1_000_000; // mm² → m²
-        if (surfCons > 0.0001) {
-          surfHtml = `<div class="tole-surf-cons">▸ ${surfCons.toFixed(3)} m² consommé</div>`;
-        }
-      }
-
-      const hasChutes = children.some(c => c.item.is_chute);
-      let statutHtml;
-      if (item.statut === 'archivee' && item.is_chute) {
-        statutHtml = `<span class="tole-statut-consomme">● Consommé</span>`;
-      } else if (item.statut === 'archivee' && hasChutes) {
-        statutHtml = `<span class="tole-statut-reste">● Consommé partiellement</span>`;
-      } else if (item.statut === 'archivee' && children.length) {
-        statutHtml = `<span class="tole-statut-reste">● Reste utilisé</span>`;
-      } else if (item.statut === 'archivee') {
-        statutHtml = `<span class="tole-statut-consomme">● Consommé</span>`;
-      } else if (item.statut === 'en_attente') {
-        statutHtml = `<span class="tole-statut-attente">● En attente</span>`;
-      } else {
-        statutHtml = `<span class="tole-statut-stock">● En stock</span>`;
-      }
-
-      const dateAff = _fmtDateHeure(item.date_validation || item.date_modif);
-
-      const rowCls = isCurrent ? ' class="tole-arbre-current"' : '';
-      let h = `<tr${rowCls}>
-        <td style="font-family:monospace;font-size:11px;white-space:nowrap">${indent}${_e(item.id)}</td>
-        <td>${chantier}</td>
-        <td style="white-space:nowrap;font-size:11px">${_e(dim)} mm${surfHtml}</td>
-        <td>${statutHtml}</td>
-        <td style="white-space:nowrap;font-size:11px;color:#888">${_e(dateAff)}</td>
-      </tr>`;
-      if (children.length) h += _htmlNoeudsTole(children, currentId, niveau + 1);
-      return h;
-    }).join('');
-  }
-
-  /** Section journal des opérations sous l'arbre. */
-  function _htmlSectionJournalTole(id, lignes) {
-    return `<div class="tole-journal-section">
-      <div class="tole-journal-titre">Journal des opérations — ${_e(id)}</div>
-      ${_htmlTableauHistoriqueTole(lignes)}
-    </div>`;
-  }
-
-  /**
-   * Tableau journal des opérations d'une tôle.
-   * longueur_avant/après stocke la quantité dans ce contexte.
-   */
-  function _htmlTableauHistoriqueTole(lignes) {
-    if (!lignes?.length) {
-      return '<div style="padding:14px;color:#aaa;font-size:12px;font-style:italic">Aucune entrée dans le journal.</div>';
-    }
-    const OP = {
-      ENTREE:       { label: 'Entrée stock',  cls: 'badge-op-entree' },
-      SORTIE:       { label: 'Sortie',        cls: 'badge-op-sortie' },
-      ARCHIVAGE:    { label: 'Archivage',     cls: 'badge-op-archivage' },
-      MODIFICATION: { label: 'Modification',  cls: 'badge-op-modification' },
-      VALIDATION:   { label: 'Validation',    cls: 'badge-op-validation' },
-    };
-    let h = `<table class="hist-table">
-      <thead><tr>
-        <th>Date</th><th>Opération</th><th>Qté avant</th><th>Qté après</th>
-        <th>Chantier</th><th>Par</th><th>Commentaire</th>
-      </tr></thead><tbody>`;
-    lignes.forEach(l => {
-      const date  = _fmtDateHeure(l.date_operation);
-      const op    = OP[l.type_operation] || { label: l.type_operation, cls: '' };
-      const avant = l.longueur_avant_m != null ? `${parseFloat(l.longueur_avant_m)} pcs` : '—';
-      const apres = l.longueur_apres_m != null ? `${parseFloat(l.longueur_apres_m)} pcs` : '—';
-      h += `<tr>
-        <td style="white-space:nowrap">${_e(date)}</td>
-        <td style="white-space:nowrap"><span class="badge-operation ${op.cls}">${_e(op.label)}</span>${_htmlDetailsLignes(l.details)}</td>
-        <td>${avant}</td>
-        <td>${apres}</td>
-        <td>${_e(_labelChantier(l.chantier) || l.chantier || '—')}</td>
-        <td>${_e(l.operateur || '—')}</td>
-        <td style="font-size:11px;color:#555">${_e(l.commentaire || '—')}</td>
-      </tr>`;
-    });
-    return h + '</tbody></table>';
-  }
-
-  /**
-   * Ouvre la modale d'historique pour une barre donnée et charge les données.
-   * Accessible depuis le tableau (bouton 📋) et l'onglet Archivées.
-   * @param {string} id — ex. "BAR-0001"
-   */
-  async function ouvrirHistoriqueBarre(id) {
-    const barre = _parId(id);
-    const titreEl = document.getElementById('hist-titre');
-    if (titreEl) {
-      titreEl.textContent = barre
-        ? `Historique — ${barre.id} · ${barre.section_type} ${barre.designation}`
-        : `Historique — ${id}`;
-    }
-
-    const contenu = document.getElementById('hist-contenu');
-    if (contenu) contenu.innerHTML = '<div style="padding:24px;text-align:center;color:#aaa;font-style:italic">Chargement…</div>';
-    _ouvrirModale('m-historique-barre');
-
-    try {
-      const racineId = _trouverRacineTole(id);
-      const racine   = _parId(racineId);
-      const arbre    = _construireArbreTole(racineId);
-      const lignes   = await window.SB.lireHistoriqueParBarre(id);
-      if (contenu) {
-        contenu.innerHTML =
-          _htmlFamilleBarre(racine || { id: racineId }, arbre, id) +
-          `<div class="tole-journal-section">
-            <div class="tole-journal-titre">Journal des opérations — ${_e(id)}</div>
-            ${_htmlTableauHistorique(lignes)}
-          </div>`;
-      }
-    } catch(e) {
-      console.error('[Stock] Erreur chargement historique :', e);
-      if (contenu) contenu.innerHTML = '<div style="padding:24px;text-align:center;color:var(--rouge)">Impossible de charger l\'historique.</div>';
-    }
-  }
-
-  function _htmlFamilleBarre(racine, arbre, currentId) {
-    const desig  = racine.section_type ? `${racine.section_type} ${racine.designation || ''}`.trim() : '';
-    const lng    = racine.longueur_m != null ? `${parseFloat(racine.longueur_m).toFixed(2)} m` : '—';
-    const nbPort = arbre.length;
-    const statsHtml = `<span class="tole-famille-stats">${nbPort} portion${nbPort !== 1 ? 's' : ''} · ${lng} restants</span>`;
-
-    let h = `<div class="tole-famille">
-      <div class="tole-famille-header">
-        <strong>${_e(racine.id)}</strong>
-        <span>${_e(desig)}</span>
-        ${statsHtml}
-      </div>`;
-
-    if (!arbre.length) {
-      h += `<div style="padding:10px 14px;color:#aaa;font-size:12px;font-style:italic">Aucune portion consommée.</div>`;
-    } else {
-      h += `<table class="hist-table" style="margin-top:0">
-        <thead><tr>
-          <th>ID</th><th>Chantier</th><th>Longueur</th><th>Statut</th><th>Date</th>
-        </tr></thead>
-        <tbody>${_htmlNoeudsBarre(arbre, currentId, 0)}</tbody>
-      </table>`;
-    }
-    return h + `</div>`;
-  }
-
-  function _htmlNoeudsBarre(noeuds, currentId, niveau) {
-    return noeuds.map(({ item, children }) => {
-      const rowCls = item.id === currentId ? ' class="tole-arbre-current"' : '';
-      const indent = niveau > 0
-        ? `<span class="tole-arbre-indent">${'&nbsp;&nbsp;&nbsp;&nbsp;'.repeat(niveau - 1)}└─&nbsp;</span>`
-        : '';
-
-      const chantier = _e(_labelChantier(item.chantier_affectation) || item.chantier_affectation || '—');
-      const lng = item.longueur_m != null ? `${parseFloat(item.longueur_m).toFixed(2)} m` : '—';
-
-      // Longueur consommée = longueur de cette portion − somme des longueurs des enfants directs
-      let consHtml = '';
-      if (children.length && item.longueur_m) {
-        const lngEnfants = children.reduce((s, c) => s + (parseFloat(c.item.longueur_m) || 0), 0);
-        const lngCons = parseFloat(item.longueur_m) - lngEnfants;
-        if (lngCons > 0.001) {
-          consHtml = `<div class="tole-surf-cons">▸ ${lngCons.toFixed(2)} m consommé</div>`;
-        }
-      }
-
-      const hasPortions = children.length > 0;
-      let statutHtml;
-      if (item.statut === 'archivee' && hasPortions) {
-        statutHtml = `<span class="tole-statut-reste">● Consommé partiellement</span>`;
-      } else if (item.statut === 'archivee') {
-        statutHtml = `<span class="tole-statut-consomme">● Consommé</span>`;
-      } else if (item.statut === 'en_attente') {
-        statutHtml = `<span class="tole-statut-attente">● En attente</span>`;
-      } else {
-        statutHtml = `<span class="tole-statut-stock">● En stock</span>`;
-      }
-
-      const dateAff = _fmtDate(item.date_validation || item.date_ajout);
-
-      let h = `<tr${rowCls}>
-        <td style="font-family:monospace;font-size:12px;white-space:nowrap">${indent}${_e(item.id)}</td>
-        <td>${chantier}</td>
-        <td style="white-space:nowrap;font-size:11px">${_e(lng)}${consHtml}</td>
-        <td>${statutHtml}</td>
-        <td style="white-space:nowrap;font-size:11px;color:#888">${_e(dateAff)}</td>
-      </tr>`;
-      if (children.length) h += _htmlNoeudsBarre(children, currentId, niveau + 1);
-      return h;
-    }).join('');
-  }
-
-  /**
-   * Génère le HTML du tableau historique d'une barre.
-   * @param {Array} lignes — entrées de lbf_barres_historique
-   * @returns {string}
-   */
-  function _htmlTableauHistorique(lignes) {
-    if (!lignes || !lignes.length) {
-      return '<div style="padding:24px;text-align:center;color:#aaa;font-style:italic">Aucune entrée dans l\'historique.</div>';
-    }
-
-    // Correspondance type d'opération → classe CSS du badge
-    const BADGES = {
-      ENTREE:       'badge-op-entree',
-      AFFECTATION:  'badge-op-affectation',
-      RETOUR:       'badge-op-retour',
-      SORTIE:       'badge-op-sortie',
-      ARCHIVAGE:    'badge-op-archivage',
-      VALIDATION:   'badge-op-validation',
-      MODIFICATION: 'badge-op-modification',
-    };
-
-    let h = `<table class="hist-table">
-      <thead><tr>
-        <th>Date</th>
-        <th>Opération</th>
-        <th>Long. avant</th>
-        <th>Long. après</th>
-        <th>Lieu</th>
-        <th>Chantier</th>
-        <th>Opérateur</th>
-        <th>Commentaire</th>
-      </tr></thead><tbody>`;
-
-    lignes.forEach(l => {
-      const date  = _fmtDateHeure(l.date_operation);
-      const cls   = BADGES[l.type_operation] || '';
-      const avant = l.longueur_avant_m != null ? `${parseFloat(l.longueur_avant_m).toFixed(2)} m` : '—';
-      const apres = l.longueur_apres_m != null ? `${parseFloat(l.longueur_apres_m).toFixed(2)} m` : '—';
-
-      h += `<tr>
-        <td style="white-space:nowrap">${_e(date)}</td>
-        <td style="white-space:nowrap"><span class="badge-operation ${cls}">${_e(l.type_operation)}</span>${_htmlDetailsLignes(l.details)}</td>
-        <td>${avant}</td>
-        <td>${apres}</td>
-        <td>${_e(l.lieu || '—')}</td>
-        <td>${_e(_labelChantier(l.chantier) || l.chantier || '—')}</td>
-        <td>${_e(l.operateur || '—')}</td>
-        <td style="font-size:12px;color:#555;max-width:220px">${_e(l.commentaire || '—')}</td>
-      </tr>`;
-    });
-
-    return h + '</tbody></table>';
-  }
-
 
   /* ──────────────────────────────────────────────────────────────
      HELPERS MODALES
@@ -7860,6 +5904,7 @@ ${hasT ? `
   function _fermerModale(id) {
     const m = document.getElementById(id);
     if (m) m.classList.remove('open');
+    if (id === 'm-action-groupee' && _selectionDeFiche) { _selectionDeFiche = false; _selectionIds.clear(); _majBarreSelection(); }
     // Nettoyer l'overlay zoom s'il est ouvert
     const overlay = document.getElementById('stock-zoom-overlay');
     if (overlay) {
@@ -8036,6 +6081,17 @@ ${hasT ? `
     return `${rack} - ${allee}${etage}`;
   }
 
+  function _rangerChantiers(rows) {
+    _chantiers = rows.filter(c => c.actif);
+    _chantiersTermines = rows.filter(c => !c.actif);
+  }
+
+  const _termine = nom => CalculsAdmin.doublon(_chantiersTermines, nom);
+
+  function _refuserTermine(nom) {
+    if (_termine(nom)) throw new Error(`Le chantier « ${nom} » est terminé. Un administrateur peut le rouvrir dans Administration → Chantiers.`);
+  }
+
   function _majDatalistChantiers() {
     const dl = document.getElementById('dl-chantiers');
     if (!dl) return;
@@ -8063,6 +6119,8 @@ ${hasT ? `
       c.nom === valeur || [c.numero_affaire, c.ville, c.nom].filter(Boolean).join(' — ') === valeur
     );
     if (match) return match.nom;
+    const termine = _termine(valeur);
+    if (termine) return termine.nom;   // pas de doublon
 
     try {
       const nouveau = await window.SB.inserer('chantiers', { nom: valeur, numero_affaire: null, ville: null, actif: true });
@@ -8140,23 +6198,6 @@ ${hasT ? `
     sel.innerHTML = opts.join('');
   }
 
-  let _pickerIdSeq = 0;
-
-  /**
-   * Variante compacte de _monterPickerChantier utilisable dans une ligne générée
-   * dynamiquement (ajout profilé / réception) : retourne le wrap div, et ajoute les
-   * classes fournies au <select> interne pour rester lisible par le code de lecture
-   * de la ligne (ex. .inv-origine, .cmd-chantier).
-   */
-  function _creerPickerChantierCompact(classesSelect) {
-    const wrap = document.createElement('div');
-    wrap.className = 'inv-picker-chantier';
-    const selectId = `picker-chantier-${_pickerIdSeq++}`;
-    _monterPickerChantier(wrap, selectId, '');
-    const sel = wrap.querySelector('select');
-    if (sel) sel.classList.add(...classesSelect.split(' '));
-    return wrap;
-  }
 
   function _monterPickerChantier(wrapId, selectId, valeurCourante = '') {
     const wrap = typeof wrapId === 'string' ? document.getElementById(wrapId) : wrapId;
@@ -8208,9 +6249,10 @@ ${hasT ? `
       const ville   = inpVille.value.trim() || null;
       if (!nom) return;
       try {
+        _refuserTermine(nom);
         await window.SB.inserer('chantiers', { nom, numero_affaire: affaire, ville, actif: true });
         const rows = await window.SB.lire('chantiers', { order: 'nom' });
-        _chantiers = rows.filter(c => c.actif);
+        _rangerChantiers(rows);
         _majDatalistChantiers();
         _monterPickerChantier(wrap, selectId, nom);
       } catch (err) {
@@ -8480,18 +6522,25 @@ ${hasT ? `
       .replace(/'/g, '&#39;');
   }
 
-  function _notif(msg, type = 'info') {
+  function _notif(msg, type = 'info', bouton = null) {
     const z = document.getElementById('stock-notif');
     if (!z) return;
     z.className   = `notif notif-${type} notif-visible`;
     z.textContent = msg;
+    if (bouton) {
+      const b = Object.assign(document.createElement('button'), { className: 'notif-bouton', textContent: bouton.label });
+      b.addEventListener('click', () => { z.className = 'notif'; bouton.action(); });
+      z.append(b);
+    }
     clearTimeout(z._t);
-    z._t = setTimeout(() => { z.className = 'notif'; }, 3500);
+    z._t = setTimeout(() => { z.className = 'notif'; }, bouton ? 8000 : 3500);
   }
 
   function _erreurChargement(msg) {
     const z = document.getElementById('tableau-stock');
-    if (z) z.innerHTML = `
+    if (!z) return;
+    z.style.display = '';
+    z.innerHTML = `
       <div class="erreur-chargement">
         <div style="font-size:32px;margin-bottom:12px">⚠️</div>
         <strong>Impossible de charger le stock</strong>
@@ -8541,7 +6590,13 @@ ${hasT ? `
     try {
       if (window.SB) {
         const img = await window.SB.lireConfig('plan_image');
-        if (img) { _planImg = img; return; }
+        if (img) {
+          _planImg = img;
+          if (_onglet === 'plan') _rendrePlanStock();
+          const carte = document.getElementById('carte-plan-img');
+          if (carte && document.getElementById('m-carte').classList.contains('open')) carte.src = img;
+          return;
+        }
       }
     } catch(e) {
       console.warn('[Plan] Impossible de charger l\'image :', e);
@@ -8677,7 +6732,7 @@ ${hasT ? `
   let _consoTriDir = 'asc';
 
   function _consoCatClasse(cat) {
-    return 'cat-' + (cat || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    return 'cat-' + (cat || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-');
   }
 
   function _consoMouvementsDe(id) {
@@ -8807,7 +6862,7 @@ ${hasT ? `
   <div class="entete">
     <div><img src="${logoUrl}" alt="LBF" style="height:36px;object-fit:contain;display:block"></div>
     <div>
-      <div class="hdr-titre">Stock Métallerie</div>
+      <div class="hdr-titre">Atelier Métallerie</div>
       <div class="hdr-sous">Consommables</div>
       <div class="meta">${resultats.length} élément(s)${filtresActifs.length ? ` · Filtres : ${filtresActifs.join(' · ')}` : ''}</div>
     </div>
@@ -8831,7 +6886,25 @@ ${hasT ? `
     const wrap = document.getElementById('conso-tableau-wrap');
     if (!wrap) return;
 
-    const lignes = _consommablesFiltresTries();
+    if (_consoFiltreCat && !_consommables.some(c => c.categorie === _consoFiltreCat)) _consoFiltreCat = '';
+    document.querySelector('.conso-filtre-cat').innerHTML = ['', ..._categoriesConso()].map(c =>
+      `<button class="conso-cat-btn${c === _consoFiltreCat ? ' actif' : ''}" data-conso-cat="${_e(c)}">${_e(c || 'Tous')}</button>`).join('');
+    _majBandeauZone();
+    const lignes = _consommablesFiltresTries().filter(c => !_filtreAjouts || _filtreAjouts.ids.has(c.id));
+    _majBarreTel();
+    if (_telephone.matches) {
+      wrap.innerHTML = `<div class="fiches"><p class="fiches-total"><span>${lignes.length} référence${lignes.length > 1 ? 's' : ''}${_derniereMaj()}</span></p>${lignes.map(c => {
+        const qte = c.qte ?? 0, bas = c.seuil_alerte > 0 && qte <= c.seuil_alerte;
+        return `<div class="conso-fiche${bas ? ' bas' : ''}" data-conso-id="${_e(c.id)}">
+          <button type="button" data-conso-action="options" aria-expanded="false"><strong>${_e(c.description)}</strong><small>${_e([c.categorie, c.reference].filter(Boolean).join(' · '))}</small></button>
+          <p><b>${qte}</b>${qte ? bas ? 'à racheter' : 'en stock' : 'rupture'}</p>
+          <button type="button" class="conso-btn-moins" data-conso-action="moins-un" aria-label="Prendre 1 ${_e(c.description)}"${qte > 0 ? '' : ' disabled'}>−1</button>
+          <div class="conso-options" hidden><label>Quantité en stock<input type="number" inputmode="numeric" min="0" step="1" value="${qte}" data-conso-field="qte"></label>
+            <button type="button" data-conso-action="consommation">Sortir plusieurs</button><button type="button" data-conso-action="tendances">Tendances</button>
+            <button type="button" data-conso-action="editer">Modifier</button><button type="button" data-conso-action="supprimer">Supprimer</button></div></div>`;
+      }).join('') || '<p class="fiches-vide">Aucun consommable ne correspond.</p>'}</div>`;
+      return;
+    }
 
     const ind = col => {
       if (_consoTriCol !== col) return '<span class="tri-ind">⇅</span>';
@@ -8861,7 +6934,10 @@ ${hasT ? `
           </td>
           <td class="conso-col-ref">${_e(c.reference || '—')}</td>
           <td class="conso-num conso-col-qte">
-            <input type="number" class="conso-inline" min="0" step="1" value="${c.qte ?? 0}" data-conso-field="qte">
+            <span class="conso-qte-groupe">
+              <button class="conso-btn-moins" data-conso-action="moins-un" title="J'en prends un" aria-label="Prendre 1 ${_e(c.description)}"${c.qte > 0 ? '' : ' disabled'}>−1</button>
+              <input type="number" class="conso-inline" min="0" step="1" value="${c.qte ?? 0}" data-conso-field="qte">
+            </span>
             <div class="conso-sub-mobile">seuil ${c.seuil_alerte ?? 0}</div>
           </td>
           <td class="conso-num conso-col-seuil">${c.seuil_alerte ?? 0}</td>
@@ -8944,7 +7020,9 @@ ${hasT ? `
 
     document.getElementById('conso-modale-titre').textContent = c ? 'Modifier le consommable' : 'Ajouter un consommable';
     document.getElementById('conso-id').value          = c ? c.id : '';
-    document.getElementById('conso-categorie').value    = c ? c.categorie    : 'Plasma';
+    const selCategorie = document.getElementById('conso-categorie');
+    selCategorie.innerHTML = _htmlOptionsCategories(c ? c.categorie : 'Plasma');
+    _majChampCategorie(selCategorie);
     document.getElementById('conso-reference').value    = c ? (c.reference || '') : '';
     document.getElementById('conso-description').value  = c ? c.description  : '';
     document.getElementById('conso-qte').value          = c ? c.qte          : 0;
@@ -8962,12 +7040,13 @@ ${hasT ? `
 
   async function _enregistrerConsommable() {
     const id          = document.getElementById('conso-id').value.trim();
-    const categorie   = document.getElementById('conso-categorie').value;
+    const categorie   = _lireCategorie(document.getElementById('conso-categorie'));
     const reference   = document.getElementById('conso-reference').value.trim() || null;
     const description = document.getElementById('conso-description').value.trim();
     const qte         = parseInt(document.getElementById('conso-qte').value, 10) || 0;
     const seuil       = parseInt(document.getElementById('conso-seuil').value, 10) || 0;
 
+    if (!categorie) { _notif('Donnez un nom à la nouvelle catégorie', 'erreur'); return; }
     if (!description) { _notif('La description est obligatoire', 'erreur'); return; }
 
     const data = { categorie, reference, description, qte, seuil_alerte: seuil };
@@ -9016,12 +7095,39 @@ ${hasT ? `
 
   /** Enregistre des achats/consommations et met à jour les quantités, en une seule opération. */
   async function _mouvementerConsommables(mouvements) {
-    const res = await window.SB.rpc('mouvementer_consommables', { p_mouvements: mouvements });
+    _integrerMouvements(await window.SB.rpc('mouvementer_consommables', { p_mouvements: mouvements }));
+  }
+
+  function _integrerMouvements(res) {
     res.forEach(({ mouvement, consommable }) => {
       _consoMouvements.push(mouvement);
       const i = _consommables.findIndex(x => x.id === consommable.id);
       if (i !== -1) _consommables[i] = consommable;
     });
+  }
+
+  /** Bouton « −1 » : enregistre une consommation immédiate, annulable depuis la notification. */
+  async function _prendreUn(id) {
+    try {
+      await _mouvementerConsommables([{
+        consommable_id: id, type: 'consommation', quantite: 1, date_mouvement: CalculsStock.dateLocale(),
+      }]);
+    } catch (e) { return _notif('Non enregistré — ' + e.message, 'erreur'); }
+    const mvt = _consoMouvements.at(-1);
+    const c   = _consommables.find(x => x.id === id);
+    _rendreConsommables();
+    _notif(`−1 ${c.description} · reste ${c.qte}`, 'succes', { label: 'Annuler', action: () => _annulerConsommation(mvt) });
+  }
+
+  async function _annulerConsommation(mvt) {
+    try {
+      const maj = await window.SB.rpc('annuler_consommation', { p_mouvement: mvt.id });
+      _consoMouvements = _consoMouvements.filter(m => m.id !== mvt.id);
+      const i = _consommables.findIndex(x => x.id === maj.id);
+      if (i !== -1) _consommables[i] = maj;
+      _rendreConsommables();
+      _notif(`Annulé · ${maj.description} : ${maj.qte} en stock`, 'info');
+    } catch (e) { _notif('Annulation impossible — ' + e.message, 'erreur'); }
   }
 
   async function _majQteConsommable(id, qte) {
@@ -9037,231 +7143,66 @@ ${hasT ? `
 
   /* ── Commande (achat multi-références) ─────────────────────────── */
 
-  const _CONSO_CATEGORIES = ['Plasma', 'Finitions', 'Soudure'];
+  /** Catégories de départ, puis celles créées à l'ajout d'une référence. */
+  function _categoriesConso() {
+    const base = ['Plasma', 'Finitions', 'Soudure'];
+    const autres = new Set(_consommables.map(c => c.categorie).filter(c => c && !base.includes(c)));
+    return [...base, ...[...autres].sort((a, b) => a.localeCompare(b, 'fr'))];
+  }
 
-  // Nouvelles références saisies dans la commande en cours (pas encore en base) —
-  // proposées dans la liste de choix des autres lignes le temps de la saisie.
-  let _ccoPending = [];
-  let _ccoPendingSeq = 0;
+  const _NOUVELLE_CATEGORIE = '__nouvelle__';
+
+  const _htmlOptionsCategories = (choisie = '') => _categoriesConso().map(c => `<option value="${_e(c)}"${c === choisie ? ' selected' : ''}>${_e(c)}</option>`).join('')
+    + `<option value="${_NOUVELLE_CATEGORIE}">+ Nouvelle catégorie…</option>`;
+
+  /** Affiche ou retire le champ de saisie d'une nouvelle catégorie, sous la liste. */
+  function _majChampCategorie(select) {
+    let champ = select.parentElement.querySelector('.conso-cat-nouvelle');
+    if (select.value !== _NOUVELLE_CATEGORIE) return champ?.remove();
+    if (champ) return;
+    champ = Object.assign(document.createElement('input'), { type: 'text', className: 'conso-cat-nouvelle', maxLength: 40, placeholder: 'Nom de la catégorie *' });
+    champ.setAttribute('aria-label', 'Nom de la nouvelle catégorie');
+    select.after(champ);
+    champ.focus();
+  }
+
+  /** Catégorie choisie ou saisie ; une catégorie déjà existante n'est pas créée en double. */
+  function _lireCategorie(select) {
+    if (!select) return '';
+    if (select.value !== _NOUVELLE_CATEGORIE) return select.value;
+    const nom = (select.parentElement.querySelector('.conso-cat-nouvelle')?.value || '').trim().replace(/\s+/g, ' ');
+    const cle = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return _categoriesConso().find(c => cle(c) === cle(nom)) || nom.charAt(0).toUpperCase() + nom.slice(1);
+  }
+
 
   /** Libellé "Référence — Description" (ou juste la description si pas de référence). */
   function _consoLabelRefDesc(c) {
     return c.reference ? `${c.reference} — ${c.description}` : c.description;
   }
 
-  function _optionsConsommablesTriees() {
-    return [..._consommables].sort((a, b) => (a.description || '').localeCompare(b.description || '', 'fr'));
-  }
+  const _consoArticles = () => _consommables.map(c => ({ id: c.id, nom: c.description, reference: c.reference || '', categorie: c.categorie, qte: c.qte ?? 0, seuil: c.seuil_alerte || 0, prix: _consoDernierPrix(c.id) }));
 
-  function _htmlOptionsConsommables(selectionId = '', categorie = '') {
-    const existants = _optionsConsommablesTriees()
-      .filter(c => !categorie || c.categorie === categorie)
-      .map(c => `<option value="${_e(c.id)}"${c.id === selectionId ? ' selected' : ''}>${_e(_consoLabelRefDesc(c))}</option>`)
-      .join('');
-    const pendantes = _ccoPending
-      .filter(p => !categorie || p.categorie === categorie)
-      .map(p => `<option value="${_e(p.id)}"${p.id === selectionId ? ' selected' : ''}>🆕 ${_e(_consoLabelRefDesc(p))}</option>`)
-      .join('');
-    return '<option value="">— Choisir —</option>' + existants
-      + (pendantes ? `<optgroup label="Nouvelles (cette commande)">${pendantes}</optgroup>` : '');
-  }
-
-  /** Rafraîchit tous les select "référence existante" de la commande (nouvelles refs en attente incluses). */
-  function _ccoRafraichirSelects() {
-    document.querySelectorAll('#cco-lignes-tbody select.cco-select').forEach(sel => {
-      const categorie = sel.closest('.cco-cell-ref')?.querySelector('.cco-categorie')?.value || '';
-      sel.innerHTML = _htmlOptionsConsommables(sel.value, categorie);
-    });
-  }
-
-  /** Crée/actualise l'entrée "en attente" associée à une ligne en mode nouvelle référence. */
-  function _ccoMajPending(tr) {
-    const categorie   = tr.querySelector('.cco-nouv-categorie')?.value || '';
-    const reference   = tr.querySelector('.cco-nouv-reference')?.value.trim() || '';
-    const description = tr.querySelector('.cco-nouv-description')?.value.trim() || '';
-
-    if (!description) {
-      if (tr.dataset.pendingId) {
-        _ccoPending = _ccoPending.filter(p => p.id !== tr.dataset.pendingId);
-        delete tr.dataset.pendingId;
-        _ccoRafraichirSelects();
-      }
-      return;
-    }
-
-    let entry = tr.dataset.pendingId ? _ccoPending.find(p => p.id === tr.dataset.pendingId) : null;
-    if (!entry) {
-      entry = { id: `pending:${_ccoPendingSeq++}`, categorie, reference, description };
-      _ccoPending.push(entry);
-      tr.dataset.pendingId = entry.id;
-    } else {
-      entry.categorie = categorie;
-      entry.reference = reference;
-      entry.description = description;
-    }
-    _ccoRafraichirSelects();
-  }
-
-  /** Cellule "Référence" d'une ligne de commande — mode existant (catégorie puis référence) ou nouvelle réf. (mini-form). */
-  function _htmlCelluleRefCommande(mode = 'existant') {
-    if (mode === 'nouveau') {
-      return `<div class="cco-cell cco-cell-ref" data-mode="nouveau">
-        <label class="cco-mobile-label">Référence</label>
-        <div style="display:flex;flex-direction:column;gap:4px">
-          <div class="cco-nouv-ligne1">
-            <select class="cco-nouv-categorie">
-              ${_CONSO_CATEGORIES.map(c => `<option value="${_e(c)}">${_e(c)}</option>`).join('')}
-            </select>
-            <input type="text" class="cco-nouv-reference" placeholder="Référence">
-          </div>
-          <input type="text" class="cco-nouv-description" placeholder="Description *">
-          <button type="button" class="cco-btn-toggle-mode" data-mode-cible="existant">↩ Référence existante</button>
-        </div>
-      </div>`;
-    }
-    return `<div class="cco-cell cco-cell-ref" data-mode="existant">
-      <label class="cco-mobile-label">Référence</label>
-      <select class="cco-categorie">
-        <option value="">— Type de produit —</option>
-        ${_CONSO_CATEGORIES.map(c => `<option value="${_e(c)}">${_e(c)}</option>`).join('')}
-      </select>
-      <select class="cco-select">${_htmlOptionsConsommables()}</select>
-      <button type="button" class="cco-btn-toggle-mode" data-mode-cible="nouveau">+ Nouvelle référence</button>
-    </div>`;
-  }
-
-  function _ajouterLigneCommandeConso() {
-    const conteneur = document.getElementById('cco-lignes-tbody');
-    if (!conteneur) return;
-    const ligne = document.createElement('div');
-    ligne.className = 'cco-ligne';
-    ligne.innerHTML = `
-      ${_htmlCelluleRefCommande('existant')}
-      <div class="cco-cell cco-cell-qte">
-        <label class="cco-mobile-label">Qté</label>
-        <input type="number" class="cco-qte" min="1" step="1" value="1">
-      </div>
-      <div class="cco-cell cco-cell-prix">
-        <label class="cco-mobile-label">Prix unit. (€)</label>
-        <input type="number" class="cco-prix" min="0" step="0.01" placeholder="ex: 12.50">
-      </div>
-      <div class="cco-cell cco-cell-suppr">
-        <button type="button" class="cco-btn-suppr" title="Retirer cette ligne">🗑</button>
-      </div>`;
-    conteneur.appendChild(ligne);
-  }
-
-  /** Bascule une ligne entre "référence existante" et "nouvelle référence". */
-  function _basculerModeLigneCommande(ligne, mode) {
-    const cell = ligne.querySelector('.cco-cell-ref[data-mode]');
-    if (!cell) return;
-    if (cell.dataset.mode === 'nouveau' && mode === 'existant' && ligne.dataset.pendingId) {
-      _ccoPending = _ccoPending.filter(p => p.id !== ligne.dataset.pendingId);
-      delete ligne.dataset.pendingId;
-    }
-    cell.outerHTML = _htmlCelluleRefCommande(mode);
-    _ccoRafraichirSelects();
-  }
-
-  function _ouvrirModaleCommande() {
-    const tbody = document.getElementById('cco-lignes-tbody');
-    if (!tbody) return;
-    tbody.innerHTML = '';
-    _ccoPending = [];
-    _ccoPendingSeq = 0;
-    _ajouterLigneCommandeConso();
-    document.getElementById('cco-date').value = CalculsStock.dateLocale();
-    document.getElementById('cco-fournisseur').value = '';
-    document.getElementById('cco-ref-commande').value = '';
-    document.getElementById('cco-erreur').classList.remove('visible');
-    document.getElementById('m-conso-commande').classList.add('open');
-  }
-
-  async function _enregistrerCommande() {
-    const erEl = document.getElementById('cco-erreur');
-    erEl.classList.remove('visible');
-
-    const date = document.getElementById('cco-date').value || CalculsStock.dateLocale();
-    const fournisseur  = document.getElementById('cco-fournisseur').value.trim();
-    const refCommande  = document.getElementById('cco-ref-commande').value.trim();
-    const commentaire  = [fournisseur, refCommande].filter(Boolean).join(' — ') || null;
-
-    const lignes = [...document.querySelectorAll('#cco-lignes-tbody .cco-ligne')].map(tr => {
-      const cell = tr.querySelector('.cco-cell-ref[data-mode]');
-      const base = {
-        qte:  parseInt(tr.querySelector('.cco-qte').value, 10),
-        prix: parseFloat(tr.querySelector('.cco-prix').value),
-      };
-      if (cell?.dataset.mode === 'nouveau') {
-        return {
-          ...base, nouveau: true, pendingId: tr.dataset.pendingId || null,
-          categorie:   tr.querySelector('.cco-nouv-categorie')?.value || '',
-          reference:   tr.querySelector('.cco-nouv-reference')?.value.trim() || null,
-          description: tr.querySelector('.cco-nouv-description')?.value.trim() || '',
-        };
-      }
-      const selVal = tr.querySelector('.cco-select')?.value || '';
-      // Une "nouvelle référence" saisie sur une autre ligne peut être choisie ici
-      // depuis la liste — elle sera créée une seule fois puis réutilisée.
-      const pendante = selVal.startsWith('pending:') ? _ccoPending.find(p => p.id === selVal) : null;
-      if (pendante) {
-        return {
-          ...base, nouveau: true, pendingId: pendante.id,
-          categorie: pendante.categorie, reference: pendante.reference, description: pendante.description,
-        };
-      }
-      return { ...base, nouveau: false, id: selVal };
-    });
-
-    if (!lignes.length) { erEl.textContent = 'Ajoutez au moins une ligne.'; erEl.classList.add('visible'); return; }
-    if (lignes.some(l => l.nouveau ? !l.description : !l.id)) {
-      erEl.textContent = 'Sélectionnez une référence (ou renseignez la description de la nouvelle) pour chaque ligne.';
-      erEl.classList.add('visible'); return;
-    }
-    if (lignes.some(l => !l.qte || l.qte <= 0)) { erEl.textContent = 'Quantité invalide sur une des lignes.'; erEl.classList.add('visible'); return; }
-    if (lignes.some(l => isNaN(l.prix) || l.prix < 0)) { erEl.textContent = 'Prix unitaire invalide sur une des lignes.'; erEl.classList.add('visible'); return; }
-
-    try {
-      const mouvements = [];
-      const pendingCreated = {}; // pendingId -> id réel déjà créé (une même nouvelle réf. peut apparaître sur plusieurs lignes)
-      for (const l of lignes) {
-        let id = l.id;
-        let c;
-        if (l.nouveau) {
-          if (l.pendingId && pendingCreated[l.pendingId]) {
-            id = pendingCreated[l.pendingId];
-            c = _consommables.find(x => x.id === id);
-          } else {
-            // Déjà créée par une tentative précédente interrompue ?
-            c = _consommables.find(x => !x.qte && x.categorie === l.categorie
-              && (x.reference || null) === l.reference && x.description === l.description);
-            if (!c) {
-              c = await window.SB.inserer('consommables', {
-                categorie: l.categorie, reference: l.reference, description: l.description,
-                qte: 0, seuil_alerte: 0,
-              });
-              _consommables.push(c);
-            }
-            id = c.id;
-            if (l.pendingId) pendingCreated[l.pendingId] = id;
-          }
-        } else {
-          c = _consommables.find(x => x.id === id);
-          if (!c) continue;
+  /** Un achat par ligne ; un nouvel article est créé une seule fois, même s'il sert à plusieurs lignes. */
+  async function _enregistrerAjoutConso(lignes, { fournisseur, bl, date }) {
+    const ids = new Map(), mouvements = [];
+    for (const { article: a, nb, prix, commentaire } of lignes) {
+      if (!ids.has(a)) {
+        // Déjà créé par une tentative précédente interrompue ?
+        let c = a.nouveau ? _consommables.find(x => !x.qte && x.categorie === a.categorie && (x.reference || '') === a.reference && x.description === a.nom) : { id: a.id };
+        if (!c) {
+          c = await window.SB.inserer('consommables', { categorie: a.categorie, reference: a.reference || null, description: a.nom, qte: 0, seuil_alerte: a.seuil });
+          _consommables.push(c);
         }
-        mouvements.push({
-          consommable_id: id, type: 'achat', quantite: l.qte, prix_unitaire: l.prix,
-          date_mouvement: date, commentaire,
-        });
+        ids.set(a, c.id);
       }
-      await _mouvementerConsommables(mouvements);
-      document.getElementById('m-conso-commande').classList.remove('open');
-      _rendreConsommables();
-      _notif(`Commande enregistrée — ${lignes.length} référence(s)`, 'ok');
-    } catch (e) {
-      erEl.textContent = 'Erreur : ' + e.message;
-      erEl.classList.add('visible');
+      mouvements.push({ consommable_id: ids.get(a), type: 'achat', quantite: nb, prix_unitaire: prix, date_mouvement: date, commentaire: [fournisseur, bl, commentaire].filter(Boolean).join(' — ') || null });
     }
+    await _mouvementerConsommables(mouvements);
+    _resetFiltres('consommables');   // un filtre en cours cacherait les articles ajoutés
+    _rendreConsommables();
+    const nb = lignes.reduce((n, l) => n + l.nb, 0);
+    _notif(`${nb} article${nb > 1 ? 's ajoutés' : ' ajouté'} au stock`, 'ok', { label: 'Voir', action: () => _voirAjouts('consommables', ids.values()) });
   }
 
   function _ouvrirModaleConsommation(id) {
@@ -9453,28 +7394,9 @@ ${hasT ? `
   }
 
   function _attacherEvenementsConsommables() {
-    document.getElementById('btn-commande-consommables')?.addEventListener('click', _ouvrirModaleCommande);
+    document.getElementById('btn-commande-consommables')?.addEventListener('click', () => AjoutStock.ouvrir('conso'));
     document.getElementById('btn-imprimer-consommables')?.addEventListener('click', _imprimerConsommables);
     document.getElementById('btn-exporter-consommables')?.addEventListener('click', _exporterConsommablesCSV);
-
-    document.getElementById('cco-btn-ajouter-ligne')?.addEventListener('click', _ajouterLigneCommandeConso);
-    document.getElementById('cco-lignes-tbody')?.addEventListener('click', e => {
-      const btnSuppr = e.target.closest('.cco-btn-suppr');
-      if (btnSuppr) { btnSuppr.closest('.cco-ligne')?.remove(); return; }
-      const btnMode = e.target.closest('.cco-btn-toggle-mode');
-      if (btnMode) _basculerModeLigneCommande(btnMode.closest('.cco-ligne'), btnMode.dataset.modeCible);
-    });
-    document.getElementById('cco-lignes-tbody')?.addEventListener('input', e => {
-      if (!e.target.matches('.cco-nouv-reference, .cco-nouv-description, .cco-nouv-categorie')) return;
-      _ccoMajPending(e.target.closest('.cco-ligne'));
-    });
-    document.getElementById('cco-lignes-tbody')?.addEventListener('change', e => {
-      if (e.target.matches('.cco-nouv-categorie')) { _ccoMajPending(e.target.closest('.cco-ligne')); return; }
-      if (e.target.matches('.cco-categorie')) {
-        const sel = e.target.closest('.cco-cell-ref')?.querySelector('.cco-select');
-        if (sel) sel.innerHTML = _htmlOptionsConsommables('', e.target.value);
-      }
-    });
 
     _brancherAutocompleteConso('conso-description', 'conso-suggest-description', 'description');
     _brancherAutocompleteConso('conso-reference', 'conso-suggest-reference', 'reference', valeur => {
@@ -9485,16 +7407,15 @@ ${hasT ? `
     });
 
     document.querySelector('#m-consommable .btn-soumettre-conso')?.addEventListener('click', _enregistrerConsommable);
-    document.querySelector('#m-conso-commande .btn-soumettre-commande')?.addEventListener('click', _enregistrerCommande);
     document.querySelector('#m-conso-consommation .btn-soumettre-consommation')?.addEventListener('click', _enregistrerConsommation);
 
-    document.querySelectorAll('.conso-cat-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        _consoFiltreCat = btn.dataset.consoCat;
-        document.querySelectorAll('.conso-cat-btn').forEach(b => b.classList.toggle('actif', b === btn));
-        _rendreConsommables();
-      });
+    document.querySelector('.conso-filtre-cat')?.addEventListener('click', e => {
+      const btn = e.target.closest('.conso-cat-btn');
+      if (!btn) return;
+      _consoFiltreCat = btn.dataset.consoCat;
+      _rendreConsommables();
     });
+    document.getElementById('conso-categorie')?.addEventListener('change', e => _majChampCategorie(e.target));
 
     document.getElementById('conso-recherche')?.addEventListener('input', e => {
       _consoRecherche = e.target.value;
@@ -9504,22 +7425,84 @@ ${hasT ? `
     const wrap = document.getElementById('conso-tableau-wrap');
     if (wrap) {
       wrap.addEventListener('change', e => {
-        const tr = e.target.closest('tr[data-conso-id]');
+        const tr = e.target.closest('[data-conso-id]');
         if (!tr || e.target.dataset.consoField !== 'qte') return;
         _majQteConsommable(tr.dataset.consoId, parseInt(e.target.value, 10) || 0);
       });
       wrap.addEventListener('click', e => {
         const btn = e.target.closest('button[data-conso-action]');
         if (!btn) return;
-        const tr = e.target.closest('tr[data-conso-id]');
+        const tr = e.target.closest('[data-conso-id]');
         if (!tr) return;
         const id = tr.dataset.consoId;
+        if (btn.dataset.consoAction === 'options') {
+          const z = tr.querySelector('.conso-options');
+          z.hidden = !z.hidden;
+          return btn.setAttribute('aria-expanded', !z.hidden);
+        }
         if (btn.dataset.consoAction === 'editer')       _ouvrirModaleConsommable(id);
         if (btn.dataset.consoAction === 'supprimer')    _supprimerConsommable(id);
+        if (btn.dataset.consoAction === 'moins-un')     _prendreUn(id);
         if (btn.dataset.consoAction === 'consommation') _ouvrirModaleConsommation(id);
         if (btn.dataset.consoAction === 'tendances')    _ouvrirModaleTendances(id);
       });
     }
+  }
+
+  let _libQr = null;
+  function _chargerLibQr() {
+    return _libQr ??= new Promise((ok, ko) => {
+      const s = document.createElement('script');
+      s.src = '../js/vendor/qrcode-generator-1.4.4.js';
+      s.onload = ok;
+      s.onerror = () => { _libQr = null; ko(new Error('bibliothèque QR introuvable')); };
+      document.head.append(s);
+    });
+  }
+
+  /** Étiquettes QR des zones, au format planche A4 de 8 (99,1 × 67,7 mm). */
+  async function _imprimerEtiquettes(zones) {
+    if (!zones.length) return _notif('Aucune zone à étiqueter', 'alerte');
+    const w = window.open('', '_blank'); // avant tout await, sinon le navigateur bloque la fenêtre
+    if (!w) return _notif('Popup bloquée — autoriser les popups pour ce site', 'erreur');
+    try { await _chargerLibQr(); } catch(e) { w.close(); return _notif('Étiquettes impossibles — ' + e.message, 'erreur'); }
+
+    const logoUrl = new URL('../assets/Icone_LBF.png', window.location.href).href;
+    const etiquettes = zones.map(({ rack, allee }) => {
+      const url = new URL('stock.html', window.location.href);
+      url.search = new URLSearchParams({ zone: rack.id, ...(allee && { allee }) });
+      url.hash = '';
+      const qr = window.qrcode(0, 'H'); // correction maximale : le logo masque le centre
+      qr.addData(url.href);
+      qr.make();
+      return `<div class="et"><b>${_e(rack.nom)}${allee ? ` · Allée ${allee}` : ''}</b>
+        <div class="qr">${qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true })}<img src="${logoUrl}" alt=""></div>
+        <span>Scannez-moi</span></div>`;
+    });
+    const pages = [];
+    for (let i = 0; i < etiquettes.length; i += 8) pages.push(`<section>${etiquettes.slice(i, i + 8).join('')}</section>`);
+
+    w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Étiquettes QR — Atelier Métallerie</title><style>
+      @page { size: A4; margin: 0; }
+      * { box-sizing: border-box; margin: 0; }
+      body { font-family: Arial, sans-serif; color: #000; }
+      .info { padding: 12px 16px; background: #fff3cd; font-size: 14px; line-height: 1.5; }
+      section { width: 210mm; height: 296mm; padding: 13mm 4.65mm; display: grid; grid-template: repeat(4, 67.7mm) / repeat(2, 99.1mm); column-gap: 2.5mm; break-after: page; }
+      section:last-of-type { break-after: auto; }
+      .et { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2.5mm; padding: 2mm 4mm; overflow: hidden; text-align: center; }
+      .et b { font-size: 24pt; line-height: 1; white-space: nowrap; }
+      .et span { font-size: 13pt; line-height: 1; font-weight: bold; }
+      .qr { position: relative; width: 44mm; height: 44mm; }
+      .qr svg { display: block; width: 100%; height: 100%; }
+      .qr img { position: absolute; inset: 0; margin: auto; width: 9mm; height: 9mm; padding: .7mm; background: #fff; object-fit: contain; }
+      @media screen { .et { outline: 1px dashed #bbb; } }
+      @media print { .info { display: none; } }
+    </style></head><body>
+      <div class="info">Planche de 8 étiquettes (99,1 × 67,7 mm) ou papier ordinaire. Imprimer à <strong style="display:inline;font-size:inherit">100 %</strong>, sans ajustement à la page.
+      ${window.location.pathname.includes('/dev/') ? '<br><strong style="display:inline;font-size:inherit">Version de test : ces étiquettes ouvrent le site de test. Ne pas les coller à l\'atelier.</strong>' : ''}</div>
+      ${pages.join('')}
+      <script>window.onload = () => window.print();<\/script></body></html>`);
+    w.document.close();
   }
 
   async function _imprimerPlanStock() {
@@ -9560,7 +7543,7 @@ ${hasT ? `
 <body>
 <div class="hdr">
   <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Plan de stockage</div></div>
+  <div><div class="hdr-titre">Atelier Métallerie</div><div class="hdr-sous">Plan de stockage</div></div>
   <div>Imprimé le<br>${date}</div>
 </div>
 <div class="wrap">
@@ -9664,6 +7647,7 @@ ${hasT ? `
     });
 
     document.getElementById('admin-plan-clear')?.addEventListener('click', async () => {
+      if (!confirm('Effacer le plan et la position de toutes les zones ?')) return;
       _planImg = null;
       _planPos = {};
       _setStatus('⏳ Suppression…');
@@ -9983,7 +7967,7 @@ ${hasT ? `
   <div class="entete">
     <div><img src="${logoUrl}" alt="LBF" style="height:36px;object-fit:contain;display:block"></div>
     <div>
-      <div class="hdr-titre">Stock Métallerie</div>
+      <div class="hdr-titre">Atelier Métallerie</div>
       <div class="hdr-sous">Sorties Tôles</div>
       <div class="meta">Période : ${periodeLabel} · ${resume}</div>
     </div>
@@ -10173,7 +8157,7 @@ ${hasT ? `
   <div class="entete">
     <div><img src="${logoUrl}" alt="LBF" style="height:36px;object-fit:contain;display:block"></div>
     <div>
-      <div class="hdr-titre">Stock Métallerie</div>
+      <div class="hdr-titre">Atelier Métallerie</div>
       <div class="hdr-sous">${titreOnglet}</div>
       <div class="meta">${resultats.length} élément(s)${filtresActifs.length ? ` · Filtres : ${filtresActifs.join(' · ')}` : ''}</div>
     </div>
@@ -10413,10 +8397,17 @@ ${hasT ? `
       label: 'Stock — Tôles (+ historique)',    pk: 'id', chkBkp: 'chk-bkp-stock-toles',   chkRaz: 'chk-raz-stock-toles',
       historiqueId: 'historique_toles' },
     { id: 'historique_toles',   table: 'lbf_barres_historique', label: 'Historique — Tôles',   pk: 'id', prefixeBarre: 'T' },
+    { id: 'consommables',
+      label: 'Consommables (+ mouvements)',     pk: 'id', chkBkp: 'chk-bkp-consommables',  chkRaz: 'chk-raz-consommables',
+      historiqueId: 'consommables_mouvements' },
+    { id: 'consommables_mouvements', table: 'consommables_mouvements', label: 'Mouvements — Consommables', pk: 'id' },
     { id: 'demandes',              label: 'Demandes',                 pk: 'id',  chkBkp: 'chk-bkp-demandes',     chkRaz: 'chk-raz-demandes' },
     { id: 'racks',                 label: 'Zones de stockage',        pk: 'id',  chkBkp: 'chk-bkp-racks',        chkRaz: 'chk-raz-racks' },
     { id: 'chantiers',             label: 'Chantiers',                pk: 'id',  chkBkp: 'chk-bkp-chantiers',    chkRaz: 'chk-raz-chantiers' },
     { id: 'fournisseurs',          label: 'Fournisseurs',             pk: 'id',  chkBkp: 'chk-bkp-fournisseurs', chkRaz: 'chk-raz-fournisseurs' },
+    { id: 'debits',                label: 'Débits de barres',         pk: 'id',  chkBkp: 'chk-bkp-debits',       chkRaz: 'chk-raz-debits' },
+    { id: 'repartitions_toles',    label: 'Calculs de tôles',         pk: 'id',  chkBkp: 'chk-bkp-repartitions', chkRaz: 'chk-raz-repartitions' },
+    { id: 'commandes',             label: 'Commandes',                pk: 'id',  chkBkp: 'chk-bkp-commandes',    chkRaz: 'chk-raz-commandes' },
     { id: 'config',                label: 'Configuration',            pk: 'key', chkBkp: 'chk-bkp-config',       chkRaz: 'chk-raz-config' },
   ];
 
@@ -10435,22 +8426,19 @@ ${hasT ? `
     try {
       const tables = {};
       for (const m of selection) {
-        try {
-          let rows = await window.SB.lire(m.table || m.id, { limit: 100000 });
-          if (m.filtre) rows = rows.filter(r => r[m.filtre.champ] === m.filtre.valeur);
-          tables[m.id] = rows;
-        } catch(e) { tables[m.id] = []; console.warn(`[Backup] table ${m.id} inaccessible`, e); }
+        // Une table illisible interrompt tout : une sauvegarde incomplète passerait pour complète
+        tables[m.id] = await window.SB.lireTout(m.table || m.id, m.pk);
 
         // Historique lié — toujours inclus avec son stock, jamais sélectionnable seul
         if (m.historiqueId) {
           const hMeta = _TABLES_META.find(x => x.id === m.historiqueId);
-          try {
-            const hist = await window.SB.lire(hMeta.table, { limit: 100000 });
-            tables[hMeta.id] = hist.filter(r => r.barre_id && r.barre_id.startsWith(hMeta.prefixeBarre));
-          } catch(e) { tables[hMeta.id] = []; console.warn(`[Backup] table ${hMeta.id} inaccessible`, e); }
+          const hist  = await window.SB.lireTout(hMeta.table, hMeta.pk);
+          tables[hMeta.id] = hMeta.prefixeBarre
+            ? hist.filter(r => r.barre_id?.startsWith(hMeta.prefixeBarre))
+            : hist;
         }
       }
-      const backup = { version: '2', date: new Date().toISOString(), app: 'LBF Stock Métallerie', tables };
+      const backup = { version: '2', date: new Date().toISOString(), app: 'LBF Atelier Métallerie', tables };
       const blob   = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url    = URL.createObjectURL(blob);
       const a      = document.createElement('a');
@@ -10459,11 +8447,14 @@ ${hasT ? `
       URL.revokeObjectURL(url);
       const total = Object.values(tables).reduce((s, t) => s + t.length, 0);
       _notif(`Sauvegarde téléchargée — ${total} enregistrement(s)`, 'succes');
+      if (selection.length < _TABLES_META.filter(m => m.chkBkp).length) return false;   // partielle : ne compte pas comme dernière sauvegarde
+      await window.SB.sauvegarderConfig('derniere_sauvegarde', backup.date).catch(e => console.warn('[Backup] Date non enregistrée :', e));
+      return true;
     } catch(e) {
-      _notif('Erreur lors de la sauvegarde', 'alerte');
+      _notif('Sauvegarde annulée — données illisibles, réessayez', 'erreur');
       console.error('[Backup] Erreur :', e);
     } finally {
-      if (btn) { btn.disabled = false; btn.textContent = '⬇ Télécharger la sauvegarde'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Télécharger la sauvegarde'; }
     }
   }
 
@@ -10486,7 +8477,7 @@ ${hasT ? `
         let total = arr.length;
         if (meta?.historiqueId && backup.tables[meta.historiqueId]) total += backup.tables[meta.historiqueId].length;
         return `<tr>
-          <td><label class="backup-chk-item" style="margin:0">
+          <td><label class="ad-case">
             <input type="checkbox" class="chk-rst-table" data-table="${_e(t)}" checked>
             <strong>${_e(label)}</strong>
           </label></td>
@@ -10505,7 +8496,7 @@ ${hasT ? `
         <p style="color:#c0392b;font-size:13px;margin-bottom:12px">
           ⚠ Les enregistrements des tables cochées seront écrasés. Action irréversible.
         </p>
-        <button id="btn-backup-confirmer" class="btn-action btn-rouge">Restaurer la sélection</button>`;
+        <button id="btn-backup-confirmer" class="ch-bouton rouge ad-large">Restaurer la sélection</button>`;
       document.getElementById('btn-backup-confirmer').onclick = () => {
         const choix = [...zone.querySelectorAll('.chk-rst-table:checked')].map(c => c.dataset.table);
         if (!choix.length) { _notif('Sélectionnez au moins une table', 'alerte'); return; }
@@ -10570,7 +8561,8 @@ ${hasT ? `
       if (m.historiqueId) {
         const hMeta = _TABLES_META.find(x => x.id === m.historiqueId);
         try {
-          await window.SB.viderTableParPrefixe(hMeta.table, 'barre_id', hMeta.prefixeBarre);
+          if (hMeta.prefixeBarre) await window.SB.viderTableParPrefixe(hMeta.table, 'barre_id', hMeta.prefixeBarre);
+          else                    await window.SB.viderTable(hMeta.table, hMeta.pk);
           rapport.push(`✓ ${hMeta.label} vidé`);
         } catch(e) {
           erreurs++;
@@ -10589,7 +8581,7 @@ ${hasT ? `
       setTimeout(() => window.location.reload(), 2000);
     } else {
       _notif(`Remise à zéro partielle — ${erreurs} erreur(s)`, 'alerte');
-      if (btn) { btn.disabled = false; btn.textContent = '⚠ Supprimer la sélection'; }
+      if (btn) { btn.disabled = false; btn.textContent = 'Effacer'; }
     }
   }
 
@@ -10597,738 +8589,150 @@ ${hasT ? `
      NAVIGATION STOCK ↔ ADMINISTRATION
      ────────────────────────────────────────────────────────────── */
 
-  function _activerSectionAdmin(onglet = _ongletAdmin) {
-    _ongletAdmin = onglet;
-    _sectionActive = 'admin';
+  /** @param {string} [page] rubrique à ouvrir, sinon le sommaire */
+  function _activerSectionAdmin(page) {
+    _activerSection('admin', () => Admin.ouvrir(page));
+  }
 
-    document.getElementById('section-stock')?.style.setProperty('display', 'none');
-    document.getElementById('section-admin')?.style.setProperty('display', 'block');
-
-    // Activer nav-admin
-    document.querySelectorAll('.nav-item').forEach(a => a.classList.remove('actif'));
-    document.getElementById('nav-admin')?.classList.add('actif');
-
-    // Activer sous-onglet admin
-    _activerOngletAdmin(onglet);
+  function _activerSection(nom, afficher) {
+    ['stock', 'admin', 'contact', 'inventaire'].forEach(s => { document.getElementById(`section-${s}`).style.display = s === nom ? 'block' : 'none'; });
+    document.body.classList.remove('sur-accueil');
+    document.body.classList.toggle('sur-admin', nom !== 'stock');
+    Navigation.activer(nom === 'inventaire' ? 'stock' : nom);
+    afficher();
   }
 
   function _activerSectionStock() {
-    _sectionActive = 'stock';
-    document.getElementById('section-stock')?.style.setProperty('display', 'block');
-    document.getElementById('section-admin')?.style.setProperty('display', 'none');
-
-    document.querySelectorAll('.nav-item').forEach(a => a.classList.remove('actif'));
-    document.querySelector('.nav-item[href="stock.html"]')?.classList.add('actif');
+    _activerSection('stock', () => Navigation.activer(_entree(_onglet)));
   }
 
-  function _activerOngletAdmin(onglet) {
-    _ongletAdmin = onglet;
-    document.querySelectorAll('#section-admin .sous-onglet').forEach(btn => {
-      btn.classList.toggle('actif', btn.dataset.adminOnglet === onglet);
-    });
-    document.querySelectorAll('.admin-panel').forEach(p => p.style.display = 'none');
-    const panel = document.getElementById(`admin-panel-${onglet}`);
-    if (panel) panel.style.display = 'block';
+  /* ── Administration (js/admin.js) ────────────────────────────────── */
 
-    if (onglet === 'stockage')     { _rendreRacks(); _rendreAdminPlan(); }
-    if (onglet === 'chantiers')    _rendreChantiers();
-    if (onglet === 'fournisseurs') _rendreFournisseurs();
-    if (onglet === 'comptes' && typeof chargerUsers === 'function') chargerUsers();
-    if (onglet === 'sauvegarde') {
-      const btnExp = document.getElementById('btn-backup-export');
-      if (btnExp) btnExp.onclick = _exporterSauvegarde;
-      const inputFile = document.getElementById('input-backup-file');
-      if (inputFile) inputFile.onchange = _lireFichierBackup;
-      const btnReset = document.getElementById('btn-reset-stock');
-      if (btnReset) btnReset.onclick = () => {
-        const sel = _tablesSelectionnees('chkRaz');
-        if (!sel.length) { _notif('Cochez au moins un élément à supprimer', 'alerte'); return; }
-        const noms = sel.map(m => m.label).join(', ');
-        if (!confirm(`Supprimer définitivement : ${noms} ?\n\nCette action est IRRÉVERSIBLE.`)) return;
-        if (!confirm('Dernière confirmation — procéder à la suppression ?')) return;
-        _remiseAZero();
-      };
-      const zone = document.getElementById('reset-resultat');
-      if (zone) zone.style.display = 'none';
-    }
-    if (onglet === 'recents')      _rendreRecents();
+  /** Reporte un renommage dans les tables qui citent l'ancien nom : [[table, colonne], …]. */
+  const _propager = (cibles, ancien, nouveau) => Promise.all(cibles.map(([table, colonne]) => window.SB.mettreAJourFiltre(table, colonne, ancien, { [colonne]: nouveau })));
+
+  async function _relireChantiers() {
+    _rangerChantiers(await window.SB.lire('chantiers', { order: 'nom' }));
+    _majDatalistChantiers();
   }
 
-  let _recentsPeriode     = '24h';
-  let _recentsTriCol      = 'date';
-  let _recentsTriDir      = 'desc';
-  let _recentsFiltreType  = '';
-  let _recentsFiltreTexte = '';
-  let _recentsFiltreOp    = '';
-  let _recentsItemsAll    = [];
-  let _recentsDernOps     = {};
-
-  const _RECENTS_OP = {
-    ENTREE:       { label: 'Ajout',        color: '#27ae60' },
-    MODIFICATION: { label: 'Modification', color: '#e67e22' },
-    SORTIE:       { label: 'Utilisation',  color: '#2980b9' },
-    ARCHIVAGE:    { label: 'Archivage',    color: '#8e44ad' },
-    AFFECTATION:  { label: 'Affectation',  color: '#16a085' },
-    RETOUR:       { label: 'Retour stock', color: '#27ae60' },
-    VALIDATION:   { label: 'Validation',   color: '#27ae60' },
-  };
-
-  async function _rendreRecents() {
-    const contenu = document.getElementById('recents-contenu');
-    if (!contenu) return;
-
-    _recentsVuLe = Date.now();
-    try { localStorage.setItem('lbf_recents_vu_le', String(_recentsVuLe)); } catch {}
-    _majBanniereRecents();
-
-    document.querySelectorAll('[data-recents-periode]').forEach(btn => {
-      btn.classList.toggle('actif', btn.dataset.recentsPeriode === _recentsPeriode);
-      btn.onclick = () => { _recentsPeriode = btn.dataset.recentsPeriode; _rendreRecents(); };
-    });
-
-    const durees = { '24h': 1, '7j': 7, '30j': 30 };
-    const jours  = durees[_recentsPeriode];
-    const limite = jours ? Date.now() - jours * 24 * 60 * 60 * 1000 : 0;
-    const _tsRef = b => new Date(b.date_modif || b.date_ajout || 0).getTime();
-
-    _recentsItemsAll = (_data?.barres || []).filter(b => _tsRef(b) >= limite);
-
-    contenu.innerHTML = '<div style="padding:16px;color:#aaa;font-style:italic">Chargement…</div>';
-
-    try {
-      _recentsDernOps = await window.SB.derniereOpParBarres(_recentsItemsAll.map(b => b.id));
-    } catch(e) { _recentsDernOps = {}; }
-
-    // Construit la toolbar avec les valeurs uniques issues des données chargées
-    const typesPresents = [...new Set(
-      _recentsItemsAll.map(b => {
-        const d = _recentsDernOps[b.id];
-        return d?.type_operation || (b.date_modif ? 'MODIFICATION' : 'ENTREE');
-      })
-    )].sort();
-    const opsPresents = [...new Set(
-      _recentsItemsAll.map(b => {
-        const d = _recentsDernOps[b.id];
-        return d?.operateur || b.modifie_par || b.ajoute_par || '';
-      }).filter(Boolean)
-    )].sort();
-
-    contenu.innerHTML = `
-      <div class="recents-toolbar">
-        <input id="recents-rech" type="text" class="recents-input" placeholder="🔍 ID ou désignation…"
-               value="${_e(_recentsFiltreTexte)}" autocomplete="off">
-        <select id="recents-type" class="recents-sel">
-          <option value="">Toutes opérations</option>
-          ${typesPresents.map(t => `<option value="${_e(t)}"${_recentsFiltreType === t ? ' selected' : ''}>${_e(_RECENTS_OP[t]?.label || t)}</option>`).join('')}
-        </select>
-        <select id="recents-op" class="recents-sel">
-          <option value="">Tous utilisateurs</option>
-          ${opsPresents.map(o => `<option value="${_e(o)}"${_recentsFiltreOp === o ? ' selected' : ''}>${_e(o)}</option>`).join('')}
-        </select>
-      </div>
-      <div id="recents-table-zone"></div>`;
-
-    document.getElementById('recents-rech')?.addEventListener('input', e => {
-      _recentsFiltreTexte = e.target.value;
-      _actualiserTableauRecents();
-    });
-    document.getElementById('recents-type')?.addEventListener('change', e => {
-      _recentsFiltreType = e.target.value;
-      _actualiserTableauRecents();
-    });
-    document.getElementById('recents-op')?.addEventListener('change', e => {
-      _recentsFiltreOp = e.target.value;
-      _actualiserTableauRecents();
-    });
-
-    _actualiserTableauRecents();
-  }
-
-  function _actualiserTableauRecents() {
-    const zone = document.getElementById('recents-table-zone');
-    if (!zone) return;
-
-    const _tsRef = b => {
-      const d = _recentsDernOps[b.id];
-      return new Date(d?.date_operation || b.date_modif || b.date_ajout || 0).getTime();
-    };
-    const _opType = b => {
-      const d = _recentsDernOps[b.id];
-      return d?.type_operation || (b.date_modif ? 'MODIFICATION' : 'ENTREE');
-    };
-    const _par = b => {
-      const d = _recentsDernOps[b.id];
-      return (d?.operateur || b.modifie_par || b.ajoute_par || '—').toLowerCase();
-    };
-    const _desigBrut = b => b.categorie === 'profil'
-      ? `${b.section_type || ''} ${b.designation || ''}`.trim()
-      : `${b.epaisseur_mm}mm ${b.type_tole || ''} ${b.largeur_mm}×${b.longueur_mm}`;
-
-    let items = _recentsItemsAll.slice();
-
-    if (_recentsFiltreType)  items = items.filter(b => _opType(b) === _recentsFiltreType);
-    if (_recentsFiltreOp)    items = items.filter(b => _par(b) === _recentsFiltreOp.toLowerCase());
-    if (_recentsFiltreTexte) {
-      const q = _recentsFiltreTexte.toLowerCase();
-      items = items.filter(b => b.id.toLowerCase().includes(q) || _desigBrut(b).toLowerCase().includes(q));
-    }
-
-    items.sort((a, b) => {
-      let va, vb;
-      switch (_recentsTriCol) {
-        case 'id':    va = a.id;          vb = b.id;          break;
-        case 'desig': va = _desigBrut(a); vb = _desigBrut(b); break;
-        case 'par':   va = _par(a);       vb = _par(b);       break;
-        default:      va = _tsRef(a);     vb = _tsRef(b);     break;
-      }
-      if (va < vb) return _recentsTriDir === 'asc' ? -1 : 1;
-      if (va > vb) return _recentsTriDir === 'asc' ?  1 : -1;
-      return 0;
-    });
-
-    zone.innerHTML = _htmlRecents(items, _recentsDernOps);
-
-    zone.querySelectorAll('th[data-recents-tri]').forEach(th => {
-      th.addEventListener('click', () => {
-        const col = th.dataset.recentsTri;
-        if (_recentsTriCol === col) {
-          _recentsTriDir = _recentsTriDir === 'asc' ? 'desc' : 'asc';
-        } else {
-          _recentsTriCol = col;
-          _recentsTriDir = col === 'date' ? 'desc' : 'asc';
-        }
-        _actualiserTableauRecents();
-      });
-    });
-  }
-
-  function _htmlRecents(items, dernOps = {}) {
-    const _ind = col => {
-      if (_recentsTriCol !== col) return '<span class="tri-ind">↕</span>';
-      return `<span class="tri-ind">${_recentsTriDir === 'asc' ? '↑' : '↓'}</span>`;
-    };
-
-    if (!items.length) {
-      return `<div style="padding:24px;color:#aaa;font-style:italic">Aucun résultat pour ces filtres.</div>`;
-    }
-
-    let h = `<table class="hist-table">
-      <thead><tr>
-        <th data-recents-tri="id">ID ${_ind('id')}</th>
-        <th data-recents-tri="desig">Désignation ${_ind('desig')}</th>
-        <th>Modification</th>
-        <th data-recents-tri="date">Date ${_ind('date')}</th>
-        <th data-recents-tri="par">Par ${_ind('par')}</th>
-        <th></th>
-      </tr></thead><tbody>`;
-
-    items.forEach(b => {
-      const dernH   = dernOps[b.id];
-      const dateAff = _fmtDateHeure(dernH?.date_operation || b.date_modif || b.date_ajout);
-      const opType  = dernH?.type_operation || (b.date_modif ? 'MODIFICATION' : 'ENTREE');
-      const opInfo  = _RECENTS_OP[opType] || { label: opType, color: '#666' };
-      const par     = _e(dernH?.operateur || b.modifie_par || b.ajoute_par || '—');
-
-      const desig = b.categorie === 'profil'
-        ? `${_e(b.section_type || '')} ${_e(b.designation || '')}`
-        : `${_e(String(b.epaisseur_mm))} mm ${_e(_LABEL_TYPE_TOLE[b.type_tole] || b.type_tole || '')} ${_e(String(b.largeur_mm))}×${_e(String(b.longueur_mm))}`;
-
-      const opBadge = `<span style="color:${opInfo.color};font-weight:bold;font-size:11px">${_e(opInfo.label)}</span>`;
-      const commentLigne = dernH?.commentaire
-        ? `<div style="font-size:11px;color:#555;margin-top:2px">${_e(dernH.commentaire)}</div>`
-        : '';
-      let avApresLigne = '';
-      const av = dernH?.longueur_avant_m != null ? parseFloat(dernH.longueur_avant_m) : null;
-      const ap = dernH?.longueur_apres_m != null ? parseFloat(dernH.longueur_apres_m) : null;
-      if (av !== null && ap !== null && av !== ap) {
-        const u = b.categorie === 'profil' ? ' m' : ' pcs';
-        avApresLigne = `<div style="font-size:11px;color:#888;margin-top:2px">${av.toFixed(2)}${u} → ${ap.toFixed(2)}${u}</div>`;
-      }
-      const detailsLigne = _htmlDetailsLignes(dernH?.details);
-
-      const btnHist = b.categorie === 'tole'
-        ? `<button class="btn-ligne" onclick="Stock.ouvrirHistoriqueTole('${_e(b.id)}')" title="Historique">📋</button>`
-        : `<button class="btn-ligne" onclick="Stock.ouvrirHistoriqueBarre('${_e(b.id)}')" title="Historique">📋</button>`;
-
-      h += `<tr>
-        <td><span style="font-family:monospace;font-size:12px">${_e(b.id)}</span></td>
-        <td>${desig}</td>
-        <td>${opBadge}${commentLigne}${avApresLigne}${detailsLigne}</td>
-        <td style="white-space:nowrap">${_e(dateAff)}</td>
-        <td>${par}</td>
-        <td>${btnHist}</td>
-      </tr>`;
-    });
-
-    return h + `</tbody></table>
-      <div style="margin-top:8px;font-size:12px;color:#aaa;text-align:right">${items.length} résultat(s)</div>`;
-  }
-
-  function _attacherNavAdmin() {
-    const navAdmin = document.getElementById('nav-admin');
-    if (navAdmin) {
-      navAdmin.addEventListener('click', e => {
-        e.preventDefault();
-        _activerSectionAdmin();
-      });
-    }
-    const navStock = document.querySelector('.nav-item[href="stock.html"]');
-    if (navStock) {
-      navStock.addEventListener('click', e => {
-        e.preventDefault();
-        _activerSectionStock();
-      });
-    }
-    document.querySelectorAll('#section-admin .sous-onglet').forEach(btn => {
-      btn.addEventListener('click', () => _activerOngletAdmin(btn.dataset.adminOnglet));
-    });
-  }
-
-  /* ──────────────────────────────────────────────────────────────
-     ADMIN STOCKAGE
-     ────────────────────────────────────────────────────────────── */
-
-  function ouvrirAdminStockage() {
-    _activerSectionAdmin('stockage');
-  }
-
-  function _rendreRacks() {
-    const zone = document.getElementById('admin-racks-liste');
-    if (!zone) return;
-    if (!_racks.length) {
-      zone.innerHTML = '<div class="admin-ref-vide">Aucune zone configurée</div>';
-      return;
-    }
-    const sorted = [..._racks].sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }));
-    zone.innerHTML = `
-      <table class="admin-rack-table">
-        <thead><tr>
-          <th>Zone</th><th>Allées</th><th>Étages</th><th>Emplacements</th><th></th>
-        </tr></thead>
-        <tbody>
-          ${sorted.map(r => {
-            const plat = !r.nb_allees || !r.nb_etages;
-            const nb = plat ? 0 : r.nb_allees * r.nb_etages;
-            const alleeLabel = plat ? '—' : `A – ${_e(_labelAllee(r.nb_allees - 1))} (${r.nb_allees})`;
-            const etageLabel = plat ? '—' : `1 – ${r.nb_etages}`;
-            return `<tr data-rack-row="${_e(r.id)}">
-              <td><strong>${_e(r.nom)}</strong></td>
-              <td>${alleeLabel}</td>
-              <td>${etageLabel}</td>
-              <td style="color:#888;font-size:12px">${plat ? 'Zone plate' : `${nb} emplacement${nb > 1 ? 's' : ''}`}</td>
-              <td class="admin-ch-actions">
-                <button class="admin-ref-edit" data-rack-id="${_e(r.id)}" title="Modifier">✎</button>
-                <button class="admin-ref-del" data-rack-id="${_e(r.id)}" data-nom="${_e(r.nom)}" title="Supprimer">✕</button>
-              </td>
-            </tr>
-            <tr class="admin-ch-edit-row" data-rack-edit="${_e(r.id)}" style="display:none">
-              <td colspan="5">
-                <div class="admin-ch-edit-form">
-                  <input class="admin-input-sm" data-rack-field="nom" placeholder="Nom de la zone" value="${_e(r.nom)}" style="flex:2">
-                  <input class="admin-input-sm" data-rack-field="nb_allees" type="number" min="0" placeholder="Allées" value="${r.nb_allees ?? ''}" style="width:70px;flex:none">
-                  <input class="admin-input-sm" data-rack-field="nb_etages" type="number" min="0" placeholder="Étages" value="${r.nb_etages ?? ''}" style="width:70px;flex:none">
-                  <button class="btn-sm btn-valider" data-rack-save="${_e(r.id)}">Enregistrer</button>
-                  <button class="btn-sm btn-annuler" data-rack-cancel="${_e(r.id)}">Annuler</button>
-                </div>
-              </td>
-            </tr>`;
-          }).join('')}
-        </tbody>
-      </table>`;
-  }
-
-  async function _adminModifierRack(id) {
-    const editRow = document.querySelector(`[data-rack-edit="${id}"]`);
-    if (!editRow) return;
-    const nom = editRow.querySelector('[data-rack-field="nom"]')?.value?.trim();
-    const na  = parseInt(editRow.querySelector('[data-rack-field="nb_allees"]')?.value) || 0;
-    const ne  = parseInt(editRow.querySelector('[data-rack-field="nb_etages"]')?.value) || 0;
-    if (!nom) { _notif('Le nom est requis', 'alerte'); return; }
-    if (na > 0 && ne < 1) { _notif('Étages : minimum 1', 'alerte'); return; }
-    const ancienRack = _racks.find(r => r.id === id);
-    try {
-      await window.SB.mettreAJour('racks', id, { nom, nb_allees: na, nb_etages: na === 0 ? 0 : ne });
-      // Cascade : renommer les lieux dans le stock
-      if (ancienRack && ancienRack.nom !== nom) {
-        const ancienLieux = _lieuxDuRack(ancienRack);
-        const nouveauRack = { ...ancienRack, nom, nb_allees: na, nb_etages: na === 0 ? 0 : ne };
-        const nouveauxLieux = _lieuxDuRack(nouveauRack);
-        await Promise.all(ancienLieux.flatMap((ancienLieu, i) => {
-          const nouveauLieu = nouveauxLieux[i] ?? nouveauxLieux[0];
-          return [
-            window.SB.mettreAJourFiltre('stock', 'lieu_stockage', ancienLieu, { lieu_stockage: nouveauLieu }),
-            window.SB.mettreAJourFiltre('stock_toles', 'lieu_stockage', ancienLieu, { lieu_stockage: nouveauLieu }),
-          ];
-        }));
-        const mapLieux = Object.fromEntries(ancienLieux.map((l, i) => [l, nouveauxLieux[i] ?? nouveauxLieux[0]]));
-        _data.barres.forEach(b => { if (mapLieux[b.lieu_stockage]) b.lieu_stockage = mapLieux[b.lieu_stockage]; });
+  async function _enregistrerChantier(c, valeurs) {
+    if (!c) await window.SB.inserer('chantiers', { ...valeurs, actif: true });
+    else {
+      await window.SB.mettreAJour('chantiers', c.id, valeurs);
+      if (c.nom !== valeurs.nom) {
+        await _propager([['stock', 'chantier_origine'], ['stock', 'chantier_affectation'], ['stock_toles', 'chantier_origine'], ['stock_toles', 'chantier_affectation'],
+          ['demandes', 'chantier_demande'], ['debits', 'chantier'], ['consommables_mouvements', 'chantier']], c.nom, valeurs.nom);
+        [..._data.barres, ..._demandes, ..._demandesToutes, ..._debits, ..._consoMouvements].forEach(x =>
+          ['chantier_origine', 'chantier_affectation', 'chantier_demande', 'chantier'].forEach(k => { if (x[k] === c.nom) x[k] = valeurs.nom; }));
         _filtrer();
       }
-      const rows = await window.SB.lire('racks', { order: 'created_at' });
-      _racks = rows.filter(r => r.actif);
-      _lieux = _majLieux();
-      _rendreRacks();
-      _notif('Zone modifiée' + (ancienRack && ancienRack.nom !== nom ? ' et propagée dans le stock' : ''), 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
+    }
+    await _relireChantiers();
+    return c ? 'Chantier modifié' : 'Chantier ajouté';
   }
 
-  function _aperçuRack(nom, nbAllees, nbEtages) {
-    if (!nom) return '';
-    if (!nbAllees || !nbEtages) return `${nom} (zone plate, sans allée ni étage)`;
-    const ex = [];
-    outer: for (let a = 0; a < nbAllees; a++) {
-      for (let e = 1; e <= nbEtages; e++) {
-        ex.push(`${nom} - ${_labelAllee(a)}${e}`);
-        if (ex.length >= 4) break outer;
+  async function _relireZones() {
+    _racks = (await window.SB.lire('racks', { order: 'created_at' })).filter(r => r.actif);
+    _lieux = _majLieux();
+  }
+
+  async function _enregistrerZone(z, valeurs) {
+    if (!z) await window.SB.inserer('racks', { ...valeurs, actif: true });
+    else {
+      await window.SB.mettreAJour('racks', z.id, valeurs);
+      if (z.nom !== valeurs.nom) {
+        const lieux = new Map(CalculsAdmin.lieuxRenommes(z, valeurs.nom, _data.barres));
+        await Promise.all([...lieux].map(([ancien, nouveau]) => _propager([['stock', 'lieu_stockage'], ['stock_toles', 'lieu_stockage']], ancien, nouveau)));
+        _data.barres.forEach(b => { if (lieux.has(b.lieu_stockage)) b.lieu_stockage = lieux.get(b.lieu_stockage); });
+        _filtrer();
       }
     }
-    const total = nbAllees * nbEtages;
-    return ex.join(', ') + (total > 4 ? ` … (${total} au total)` : '');
+    await _relireZones();
+    return z ? 'Zone modifiée' : 'Zone ajoutée';
   }
 
-  function _majAperçuRack() {
-    const m   = document.getElementById('admin-panel-stockage');
-    const nom = m?.querySelector('#admin-rack-nom')?.value?.trim() || '';
-    const na  = parseInt(m?.querySelector('#admin-rack-allees')?.value) || 0;
-    const ne  = parseInt(m?.querySelector('#admin-rack-etages')?.value) || 0;
-    const el  = m?.querySelector('#admin-rack-apercu');
-    if (el) el.textContent = _aperçuRack(nom, na, ne);
+  async function _relireFournisseurs() {
+    _fournisseurs = (await window.SB.lire('fournisseurs', { order: 'nom' })).filter(f => f.actif);
   }
 
-  async function _adminAjouterRack() {
-    const m   = document.getElementById('admin-panel-stockage');
-    const nom = m?.querySelector('#admin-rack-nom')?.value?.trim();
-    const na  = parseInt(m?.querySelector('#admin-rack-allees')?.value);
-    const ne  = parseInt(m?.querySelector('#admin-rack-etages')?.value);
-    if (!nom) return;
-    if (isNaN(na) || na < 0) return _notif('Allées : 0 (zone plate) ou nombre ≥ 1', 'alerte');
-    if (na > 0 && (!ne || ne < 1)) return _notif('Étages : minimum 1', 'alerte');
-    const neEffectif = na === 0 ? 0 : ne;
-    try {
-      await window.SB.inserer('racks', { nom, nb_allees: na, nb_etages: neEffectif, actif: true });
-      const rows = await window.SB.lire('racks', { order: 'created_at' });
-      _racks = rows.filter(r => r.actif);
-      _lieux = _majLieux();
-      _rendreRacks();
-      if (m) { m.querySelector('#admin-rack-nom').value = ''; m.querySelector('#admin-rack-allees').value = ''; m.querySelector('#admin-rack-etages').value = ''; m.querySelector('#admin-rack-apercu').textContent = ''; }
-      _notif(na > 0 ? `${nom} ajouté (${na * ne} emplacements)` : `${nom} ajouté (zone plate)`, 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  async function _adminSupprimerRack(id, nom) {
-    try {
-      await window.SB.supprimer('racks', id);
-      const rows = await window.SB.lire('racks', { order: 'created_at' });
-      _racks = rows.filter(r => r.actif);
-      _lieux = _majLieux();
-      _rendreRacks();
-      _notif(`"${nom}" supprimé`, 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  function _attacherAdminStockage() {
-    const m = document.getElementById('admin-panel-stockage');
-    if (!m) return;
-    m.addEventListener('click', e => {
-      const del = e.target.closest('.admin-ref-del[data-rack-id]');
-      if (del) { _adminSupprimerRack(del.dataset.rackId, del.dataset.nom); return; }
-
-      const edit = e.target.closest('.admin-ref-edit[data-rack-id]');
-      if (edit) {
-        const id = edit.dataset.rackId;
-        const editRow = m.querySelector(`[data-rack-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-rack-row="${id}"]`);
-        if (editRow && mainRow) {
-          const open = editRow.style.display !== 'none';
-          editRow.style.display = open ? 'none' : '';
-          mainRow.style.opacity = open ? '' : '0.4';
-        }
-        return;
-      }
-
-      const save = e.target.closest('[data-rack-save]');
-      if (save) { _adminModifierRack(save.dataset.rackSave); return; }
-
-      const cancel = e.target.closest('[data-rack-cancel]');
-      if (cancel) {
-        const id = cancel.dataset.rackCancel;
-        const editRow = m.querySelector(`[data-rack-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-rack-row="${id}"]`);
-        if (editRow) editRow.style.display = 'none';
-        if (mainRow) mainRow.style.opacity = '';
-        return;
-      }
-    });
-    m.querySelector('#admin-rack-nom')?.addEventListener('input', _majAperçuRack);
-    m.querySelector('#admin-rack-allees')?.addEventListener('input', _majAperçuRack);
-    m.querySelector('#admin-rack-etages')?.addEventListener('input', _majAperçuRack);
-    m.querySelector('#admin-btn-rack')?.addEventListener('click', _adminAjouterRack);
-  }
-
-  /* ──────────────────────────────────────────────────────────────
-     ADMIN CHANTIERS
-     ────────────────────────────────────────────────────────────── */
-
-  function ouvrirAdminChantiers() {
-    _activerSectionAdmin('chantiers');
-  }
-
-  function _rendreChantiers() {
-    const zone = document.getElementById('admin-chantiers-liste');
-    if (!zone) return;
-    if (!_chantiers.length) { zone.innerHTML = '<div class="admin-ref-vide">Aucun chantier</div>'; return; }
-    const tries = [..._chantiers].sort((a, b) =>
-      (a.numero_affaire || '').localeCompare(b.numero_affaire || '', 'fr', { numeric: true })
-    );
-    zone.innerHTML = `
-      <table class="admin-rack-table">
-        <thead><tr>
-          <th>N° Affaire</th><th>Ville</th><th>Nom du chantier</th><th></th>
-        </tr></thead>
-        <tbody>
-          ${tries.map(c => `<tr data-ch-row="${_e(c.id)}">
-            <td>${_e(c.numero_affaire || '—')}</td>
-            <td>${_e(c.ville || '—')}</td>
-            <td><strong>${_e(c.nom)}</strong></td>
-            <td class="admin-ch-actions">
-              <button class="admin-ref-edit" data-ch-id="${_e(c.id)}" title="Modifier">✎</button>
-              <button class="admin-ref-del" data-ch-id="${_e(c.id)}" data-nom="${_e(c.nom)}" title="Supprimer">✕</button>
-            </td>
-          </tr>
-          <tr class="admin-ch-edit-row" data-ch-edit="${_e(c.id)}" style="display:none">
-            <td colspan="4">
-              <div class="admin-ch-edit-form">
-                <input class="admin-input-sm" data-ch-field="numero_affaire" placeholder="N° affaire" value="${_e(c.numero_affaire || '')}">
-                <input class="admin-input-sm" data-ch-field="ville" placeholder="Ville" value="${_e(c.ville || '')}">
-                <input class="admin-input-sm" data-ch-field="nom" placeholder="Nom du chantier" value="${_e(c.nom || '')}">
-                <button class="btn-sm btn-valider" data-ch-save="${_e(c.id)}">Enregistrer</button>
-                <button class="btn-sm btn-annuler" data-ch-cancel="${_e(c.id)}">Annuler</button>
-              </div>
-            </td>
-          </tr>`).join('')}
-        </tbody>
-      </table>`;
-  }
-
-  async function _adminModifierChantier(id) {
-    const editRow = document.querySelector(`[data-ch-edit="${id}"]`);
-    if (!editRow) return;
-    const nom     = editRow.querySelector('[data-ch-field="nom"]')?.value?.trim();
-    const affaire = editRow.querySelector('[data-ch-field="numero_affaire"]')?.value?.trim();
-    const ville   = editRow.querySelector('[data-ch-field="ville"]')?.value?.trim();
-    if (!nom) { _notif('Le nom est requis', 'alerte'); return; }
-    const ancienNom = _chantiers.find(c => c.id === id)?.nom;
-    try {
-      await window.SB.mettreAJour('chantiers', id, { nom, numero_affaire: affaire || null, ville: ville || null });
-      // Cascade : propager le renommage dans tout le stock et les demandes en cours
-      if (ancienNom && ancienNom !== nom) {
-        await Promise.all([
-          window.SB.mettreAJourFiltre('stock',       'chantier_origine',     ancienNom, { chantier_origine:     nom }),
-          window.SB.mettreAJourFiltre('stock',       'chantier_affectation', ancienNom, { chantier_affectation: nom }),
-          window.SB.mettreAJourFiltre('stock_toles', 'chantier_origine',     ancienNom, { chantier_origine:     nom }),
-          window.SB.mettreAJourFiltre('stock_toles', 'chantier_affectation', ancienNom, { chantier_affectation: nom }),
-          window.SB.mettreAJourFiltre('demandes',    'chantier_demande',     ancienNom, { chantier_demande:     nom }),
-        ]);
-        _data.barres.forEach(b => {
-          if (b.chantier_origine     === ancienNom) b.chantier_origine     = nom;
-          if (b.chantier_affectation === ancienNom) b.chantier_affectation = nom;
-        });
-        [..._demandes, ..._demandesToutes].forEach(d => {
-          if (d.chantier_demande === ancienNom) d.chantier_demande = nom;
-        });
+  async function _enregistrerFournisseur(f, valeurs) {
+    if (!f) await window.SB.inserer('fournisseurs', { ...valeurs, actif: true });
+    else {
+      await window.SB.mettreAJour('fournisseurs', f.id, valeurs);
+      if (f.nom !== valeurs.nom) {
+        await _propager([['stock', 'fournisseur'], ['stock_toles', 'fournisseur']], f.nom, valeurs.nom);
+        _data.barres.forEach(b => { if (b.fournisseur === f.nom) b.fournisseur = valeurs.nom; });
         _filtrer();
       }
-      const rows = await window.SB.lire('chantiers', { order: 'nom' });
-      _chantiers = rows.filter(c => c.actif);
-      _rendreChantiers();
-      _majDatalistChantiers();
-      _notif('Chantier modifié' + (ancienNom && ancienNom !== nom ? ' et propagé dans le stock' : ''), 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
+    }
+    await _relireFournisseurs();
+    return f ? 'Fournisseur modifié' : 'Fournisseur ajouté';
   }
 
-  async function _adminAjouterChantier() {
-    const m       = document.getElementById('admin-panel-chantiers');
-    const nom     = m?.querySelector('#admin-ch-nom')?.value?.trim();
-    const affaire = m?.querySelector('#admin-ch-affaire')?.value?.trim();
-    const ville   = m?.querySelector('#admin-ch-ville')?.value?.trim();
-    if (!nom) return;
-    try {
-      await window.SB.inserer('chantiers', { nom, numero_affaire: affaire || null, ville: ville || null, actif: true });
-      const rows = await window.SB.lire('chantiers', { order: 'nom' });
-      _chantiers = rows.filter(c => c.actif);
-      _rendreChantiers();
-      _majDatalistChantiers();
-      if (m) {
-        m.querySelector('#admin-ch-nom').value     = '';
-        m.querySelector('#admin-ch-affaire').value = '';
-        m.querySelector('#admin-ch-ville').value   = '';
-      }
-      _notif('Chantier ajouté', 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
+  function _ouvrirInventaire(options) { _activerSection('inventaire', () => Inventaire.afficher(options)); }
 
-  async function _adminSupprimerChantier(id, nom) {
-    try {
-      await window.SB.supprimer('chantiers', id);
-      const rows = await window.SB.lire('chantiers', { order: 'nom' });
-      _chantiers = rows.filter(c => c.actif);
-      _rendreChantiers();
-      _majDatalistChantiers();
-      _notif(`"${nom}" supprimé`, 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  function _attacherAdminChantiers() {
-    const m = document.getElementById('admin-panel-chantiers');
-    if (!m) return;
-    m.addEventListener('click', e => {
-      const del = e.target.closest('.admin-ref-del[data-ch-id]');
-      if (del) { _adminSupprimerChantier(del.dataset.chId, del.dataset.nom); return; }
-
-      const edit = e.target.closest('.admin-ref-edit[data-ch-id]');
-      if (edit) {
-        const id = edit.dataset.chId;
-        const editRow = m.querySelector(`[data-ch-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-ch-row="${id}"]`);
-        if (editRow && mainRow) {
-          const open = editRow.style.display !== 'none';
-          editRow.style.display = open ? 'none' : '';
-          mainRow.style.opacity = open ? '' : '0.4';
-        }
-        return;
-      }
-
-      const save = e.target.closest('[data-ch-save]');
-      if (save) { _adminModifierChantier(save.dataset.chSave); return; }
-
-      const cancel = e.target.closest('[data-ch-cancel]');
-      if (cancel) {
-        const id = cancel.dataset.chCancel;
-        const editRow = m.querySelector(`[data-ch-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-ch-row="${id}"]`);
-        if (editRow) editRow.style.display = 'none';
-        if (mainRow) mainRow.style.opacity = '';
-        return;
-      }
+  function _monterInventaire() {
+    document.querySelector('[data-inventaire]').addEventListener('click', () => _ouvrirInventaire());
+    document.getElementById('accueil-scan').addEventListener('click', async () => {
+      const r = await Scanner.lire(texte => { const l = CalculsInventaire.lireEtiquette(texte), rack = l && _racks.find(x => x.id === l.zone); return rack ? { rack, allee: l.allee } : null; });
+      if (r) _ouvrirZone(r.rack, r.allee);
     });
-    m.querySelector('#admin-btn-chantier')?.addEventListener('click', _adminAjouterChantier);
-    ['#admin-ch-affaire','#admin-ch-ville','#admin-ch-nom'].forEach(sel => {
-      m.querySelector(sel)?.addEventListener('keydown', e => { if (e.key === 'Enter') _adminAjouterChantier(); });
+    if (!Auth.hasRight('can_edit')) return;
+    Inventaire.monter({
+      racks: () => _racks, barres: () => _data.barres, nom: _nomFiche,
+      reserve: id => _debits.find(d => d.etat === 'reserve' && (d.reservations || []).some(r => r.id === id))?.nom || '',
+      change: _majMessages, recharger: _relireStock,
+      ajouter: (type, lieu) => AjoutStock.ouvrir(type === 'tole' ? 'tole' : 'profil', lieu),
     });
   }
 
-  function _rendreFournisseurs() {
-    const zone = document.getElementById('admin-fournisseurs-liste');
-    if (!zone) return;
-    if (!_fournisseurs.length) { zone.innerHTML = '<div class="admin-ref-vide">Aucun fournisseur</div>'; return; }
-    const tries = [..._fournisseurs].sort((a, b) => (a.nom || '').localeCompare(b.nom || '', 'fr', { sensitivity: 'base' }));
-    zone.innerHTML = `
-      <table class="admin-rack-table">
-        <thead><tr><th>Nom du fournisseur</th><th></th></tr></thead>
-        <tbody>
-          ${tries.map(f => `<tr data-fv-row="${_e(f.id)}">
-            <td><strong>${_e(f.nom)}</strong></td>
-            <td class="admin-ch-actions">
-              <button class="admin-ref-edit" data-fv-id="${_e(f.id)}" title="Modifier">✎</button>
-              <button class="admin-ref-del" data-fv-id="${_e(f.id)}" data-nom="${_e(f.nom)}" title="Supprimer">✕</button>
-            </td>
-          </tr>
-          <tr class="admin-ch-edit-row" data-fv-edit="${_e(f.id)}" style="display:none">
-            <td colspan="2">
-              <div class="admin-ch-edit-form">
-                <input class="admin-input-sm" data-fv-field="nom" placeholder="Nom du fournisseur" value="${_e(f.nom)}">
-                <button class="btn-sm btn-valider" data-fv-save="${_e(f.id)}">Enregistrer</button>
-                <button class="btn-sm btn-annuler" data-fv-cancel="${_e(f.id)}">Annuler</button>
-              </div>
-            </td>
-          </tr>`).join('')}
-        </tbody>
-      </table>`;
+  async function _relireStock() {
+    const [profils, toles] = await Promise.all([window.SB.lire('stock'), window.SB.lire('stock_toles')]);
+    _data.barres = [...profils, ...toles];
+    _peuplerFiltres();
+    _filtrer();
+    _majAlerteSeuil();
   }
 
-  async function _adminModifierFournisseur(id) {
-    const editRow = document.querySelector(`[data-fv-edit="${id}"]`);
-    if (!editRow) return;
-    const nom = editRow.querySelector('[data-fv-field="nom"]')?.value?.trim();
-    if (!nom) { _notif('Le nom est requis', 'alerte'); return; }
-    const ancienNom = _fournisseurs.find(f => f.id === id)?.nom;
-    try {
-      await window.SB.mettreAJour('fournisseurs', id, { nom });
-      if (ancienNom && ancienNom !== nom) {
-        await Promise.all([
-          window.SB.mettreAJourFiltre('stock',       'fournisseur', ancienNom, { fournisseur: nom }),
-          window.SB.mettreAJourFiltre('stock_toles', 'fournisseur', ancienNom, { fournisseur: nom }),
-        ]);
-        _data.barres.forEach(b => { if (b.fournisseur === ancienNom) b.fournisseur = nom; });
-        _filtrer();
-      }
-      const rows = await window.SB.lire('fournisseurs', { order: 'nom' });
-      _fournisseurs = rows.filter(f => f.actif);
-      _rendreFournisseurs();
-      _notif('Fournisseur modifié' + (ancienNom && ancienNom !== nom ? ' et propagé dans le stock' : ''), 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
+  function _monterMessages() {
+    if (!_estVisiteurAnonyme) Messages.monter({ change: _majMessages });
   }
 
-  async function _adminAjouterFournisseur() {
-    const m   = document.getElementById('admin-panel-fournisseurs');
-    const nom = m?.querySelector('#admin-fv-nom')?.value?.trim();
-    if (!nom) return;
-    try {
-      await window.SB.inserer('fournisseurs', { nom, actif: true });
-      const rows = await window.SB.lire('fournisseurs', { order: 'nom' });
-      _fournisseurs = rows.filter(f => f.actif);
-      _rendreFournisseurs();
-      if (m) m.querySelector('#admin-fv-nom').value = '';
-      _notif('Fournisseur ajouté', 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
+  function _majMessages() {
+    _majBannieresDemandes();
+    if (_onglet === 'accueil') _rendreAccueil();
   }
 
-  async function _adminSupprimerFournisseur(id, nom) {
-    try {
-      await window.SB.supprimer('fournisseurs', id);
-      const rows = await window.SB.lire('fournisseurs', { order: 'nom' });
-      _fournisseurs = rows.filter(f => f.actif);
-      _rendreFournisseurs();
-      _notif(`"${nom}" supprimé`, 'succes');
-    } catch(e) { _notif('Erreur : ' + e.message, 'alerte'); }
-  }
-
-  function _attacherAdminFournisseurs() {
-    const m = document.getElementById('admin-panel-fournisseurs');
-    if (!m) return;
-    m.addEventListener('click', e => {
-      const del = e.target.closest('.admin-ref-del[data-fv-id]');
-      if (del) { _adminSupprimerFournisseur(del.dataset.fvId, del.dataset.nom); return; }
-
-      const edit = e.target.closest('.admin-ref-edit[data-fv-id]');
-      if (edit) {
-        const id = edit.dataset.fvId;
-        const editRow = m.querySelector(`[data-fv-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-fv-row="${id}"]`);
-        if (editRow && mainRow) {
-          const open = editRow.style.display !== 'none';
-          editRow.style.display = open ? 'none' : '';
-          mainRow.style.opacity = open ? '' : '0.4';
-        }
-        return;
-      }
-
-      const save = e.target.closest('[data-fv-save]');
-      if (save) { _adminModifierFournisseur(save.dataset.fvSave); return; }
-
-      const cancel = e.target.closest('[data-fv-cancel]');
-      if (cancel) {
-        const id = cancel.dataset.fvCancel;
-        const editRow = m.querySelector(`[data-fv-edit="${id}"]`);
-        const mainRow = m.querySelector(`[data-fv-row="${id}"]`);
-        if (editRow) editRow.style.display = 'none';
-        if (mainRow) mainRow.style.opacity = '';
-        return;
-      }
-    });
-    m.querySelector('#admin-btn-fournisseur')?.addEventListener('click', _adminAjouterFournisseur);
-    m.querySelector('#admin-fv-nom')?.addEventListener('keydown', e => {
-      if (e.key === 'Enter') _adminAjouterFournisseur();
+  function _monterAdmin() {
+    if (!Auth.hasRight('can_validate')) return;
+    const supprimer = (table, relire, message) => async o => { await window.SB.supprimer(table, o.id); await relire(); return message; };
+    const surModale = (id, idElement) => { const m = document.getElementById(id); m.dataset.idEnCours = idElement; };
+    Admin.monter({
+      barres: () => _data.barres, demandes: () => _demandes, chantiers: () => _chantiers, termines: () => _chantiersTermines, racks: () => _racks, fournisseurs: () => _fournisseurs,
+      consommables: () => _consommables, mouvements: () => _consoMouvements,
+      liens: () => ({ barres: _data.barres, debits: _debits, demandes: _demandesToutes, mouvements: _consoMouvements }),
+      nom: _nomGroupe, notif: _notif,
+      enregistrerChantier: _enregistrerChantier, supprimerChantier: supprimer('chantiers', _relireChantiers, 'Chantier supprimé'),
+      async etatChantier(c, actif) { await window.SB.mettreAJour('chantiers', c.id, { actif }); await _relireChantiers(); return actif ? 'Chantier rouvert' : 'Chantier terminé'; },
+      enregistrerZone: _enregistrerZone, supprimerZone: supprimer('racks', _relireZones, 'Zone supprimée'),
+      enregistrerFournisseur: _enregistrerFournisseur, supprimerFournisseur: supprimer('fournisseurs', _relireFournisseurs, 'Fournisseur supprimé'),
+      valider(id) {
+        const demande = id.startsWith('DEM-');
+        surModale(demande ? 'm-valider-demande' : 'm-valider-stock', id);
+        return demande ? _confirmerValidationDemande() : _confirmerValidationStock();
+      },
+      refuser: refuserElement,
+      fiche: id => _parId(id)?.categorie === 'tole' ? ouvrirDetailTole(id) : ouvrirDetailProfil(id),
+      historique: _ouvrirHistorique, inventaire: id => _ouvrirInventaire({ inventaire: id }),
+      vuJournal() {
+        _recentsVuLe = Date.now();
+        try { localStorage.setItem('lbf_recents_vu_le', String(_recentsVuLe)); } catch {}
+        _majBanniereRecents();
+      },
+      etiquettes: (zones, allees) => _imprimerEtiquettes(zones.flatMap(rack => [{ rack, allee: '' },
+        ...(allees && rack.nb_allees > 1 ? Array.from({ length: rack.nb_allees }, (_, i) => ({ rack, allee: _labelAllee(i) })) : [])])),
+      rendrePlan: _rendreAdminPlan, sauvegarder: _exporterSauvegarde, lireFichier: _lireFichierBackup, remettreAZero: _remiseAZero,
     });
   }
 
@@ -11350,11 +8754,8 @@ ${hasT ? `
     marquerDemandeLue,
     marquerToutesDemandesLues,
     getSelection,
-    ouvrirHistoriqueBarre,
-    ouvrirHistoriqueTole,
+    ouvrirHistorique: _ouvrirHistorique,
     ouvrirSuppressionDefinitive: _ouvrirConfirmationSuppressionDefinitive,
-    ouvrirAdminStockage,
-    ouvrirAdminChantiers,
     exporterCSV: _exporterCSV,
     ouvrirImport: _ouvrirImport,
   };
