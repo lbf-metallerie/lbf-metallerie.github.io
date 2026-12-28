@@ -2800,13 +2800,8 @@ ${sections}
     requestAnimationFrame(_ajusterStickyTop);
 
     // Titre dynamique selon l'onglet
-    const titres = {
-      accueil: 'Accueil — Stock LBF',
-      profils: 'Stock Profilés — LBF', toles: 'Stock Tôles — LBF',
-      archivees: 'Stock Archivées — LBF', synthese: 'Synthèse Stock — LBF',
-      plan: 'Plan stock — LBF', consommables: 'Consommables — LBF', sortir: 'Sortir — LBF'
-    };
-    document.title = titres[onglet] || 'Stock — LBF';
+    document.title = `LBF - Métallerie - ${{ accueil: 'Accueil', profils: 'Profilés', toles: 'Tôles', consommables: 'Consommables', archivees: 'Déjà sortis',
+      synthese: 'Suivi', plan: 'Plan du stock', sortir: 'Sortir' }[onglet] || 'Stock'}`;
 
     // Vider la sélection multiple en changeant d'onglet
     if (precedent !== onglet && _selectionIds.size) {
@@ -8599,6 +8594,7 @@ ${sections}
     document.body.classList.remove('sur-accueil');
     document.body.classList.toggle('sur-admin', nom !== 'stock');
     Navigation.activer(nom === 'inventaire' ? 'stock' : nom);
+    if (nom !== 'stock') document.title = `LBF - Métallerie - ${{ admin: 'Administration', contact: 'Contact', inventaire: 'Inventaire' }[nom]}`;
     afficher();
   }
 

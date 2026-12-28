@@ -1,4 +1,6 @@
 # Déploiement — Stock Métallerie LBF
+
+Adresses du site : production <https://lbf-metallerie.github.io>, test <https://lbf-metallerie.github.io/dev/>.
 ## Hébergement SharePoint / OneDrive
 
 ---
