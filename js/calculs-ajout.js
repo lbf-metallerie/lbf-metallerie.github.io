@@ -1,10 +1,11 @@
 /**
- * calculs-ajout.js — Saisie des profilés à ajouter au stock (sans DOM), testé par tests/calculs-ajout.test.js
+ * calculs-ajout.js — Saisie des profilés et des tôles à ajouter au stock (sans DOM), testé par tests/calculs-ajout.test.js
  */
 (function (racine) {
   'use strict';
   const { nomProfil, cleProfil, clesBarre } = typeof require === 'function' ? require('./calculs-debit.js') : racine.CalculsDebit;
   const { encombrement, chercherProfils } = typeof require === 'function' ? require('./calculs-profils.js') : racine.CalculsProfils;
+  const { lireFormat, DENSITE } = typeof require === 'function' ? require('./calculs-toles.js') : racine.CalculsToles;
   const MAX_M = 30;
 
   /** « 6 », « 6,25 m » ou « 6250 mm » → mètres. À partir de 100, un nombre sans unité est en millimètres. 0 si illisible. */
@@ -45,22 +46,44 @@
 
   const exacte = (liste, saisie) => liste.find(x => cleProfil(x.nom) === cleProfil(saisie)) || null;
 
+  const lireEpaisseur = texte => {
+    const r = /^(\d{1,3}(?:\.\d+)?)(mm)?$/.exec(String(texte ?? '').toLowerCase().replace(/\s/g, '').replace(',', '.'));
+    return r && r[1] <= 300 ? Number(r[1]) : 0;
+  };
+  /** Poids d'une tôle en kg, au dixième. */
+  const poidsTole = (epaisseur, [largeur, longueur]) => Math.round(epaisseur * largeur * longueur * DENSITE / 1e5) / 10;
+
+  const _nb = nb => Number.isInteger(nb) && nb >= 1 && nb <= 200 ? null : { champ: 'nb', message: 'Indiquez un nombre entre 1 et 200.' };
+
   /** Première faute de la ligne : { champ, message }, ou null. */
-  function faute({ section, longueur, nb }) {
-    if (!section) return { champ: 'section', message: 'Choisissez la section dans la liste.' };
-    if (!lireLongueur(longueur)) return { champ: 'longueur', message: longueur ? `Longueur non comprise. Exemple : 6,25 (${MAX_M} m au plus).` : 'Indiquez la longueur.' };
-    if (!(Number.isInteger(nb) && nb >= 1 && nb <= 200)) return { champ: 'nb', message: 'Indiquez un nombre entre 1 et 200.' };
-    return null;
+  const FAUTES = {
+    profil({ section, longueur, nb }) {
+      if (!section) return { champ: 'section', message: 'Choisissez la section dans la liste.' };
+      if (!lireLongueur(longueur)) return { champ: 'longueur', message: longueur ? `Longueur non comprise. Exemple : 6,25 (${MAX_M} m au plus).` : 'Indiquez la longueur.' };
+      return _nb(nb);
+    },
+    tole({ epaisseur, type, format, nb }) {
+      if (!lireEpaisseur(epaisseur)) return { champ: 'epaisseur', message: epaisseur ? 'Épaisseur non comprise. Exemple : 10.' : 'Indiquez l\'épaisseur.' };
+      if (!type) return { champ: 'type', message: 'Choisissez le type de tôle.' };
+      if (!lireFormat(format)) return { champ: 'format', message: format ? 'Format non compris. Exemple : 1500x3000.' : 'Indiquez le format, par exemple 1500x3000.' };
+      return _nb(nb);
+    },
+  };
+  const faute = (l, categorie = 'profil') => FAUTES[categorie](l);
+
+  /** Nombre, mesure (m ou m²) et kg d'une ligne sans faute. */
+  function mesurer(l, categorie = 'profil') {
+    if (categorie === 'profil') { const m = lireLongueur(l.longueur) * l.nb; return { nb: l.nb, mesure: m, kg: m * l.section.pml }; }
+    const f = lireFormat(l.format);
+    return { nb: l.nb, mesure: f[0] * f[1] / 1e6 * l.nb, kg: poidsTole(lireEpaisseur(l.epaisseur), f) * l.nb };
   }
 
-  function total(lignes) {
-    return lignes.filter(l => !faute(l)).reduce((t, l) => {
-      const m = lireLongueur(l.longueur) * l.nb;
-      return { nb: t.nb + l.nb, m: t.m + m, kg: t.kg + m * l.section.pml };
-    }, { nb: 0, m: 0, kg: 0 });
+  function total(lignes, categorie = 'profil') {
+    return lignes.filter(l => !faute(l, categorie)).map(l => mesurer(l, categorie))
+      .reduce((t, x) => ({ nb: t.nb + x.nb, mesure: t.mesure + x.mesure, kg: t.kg + x.kg }), { nb: 0, mesure: 0, kg: 0 });
   }
 
-  const api = { lireLongueur, catalogue, proposer, exacte, faute, total };
+  const api = { lireLongueur, catalogue, proposer, exacte, lireEpaisseur, lireFormat, poidsTole, faute, mesurer, total };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else racine.CalculsAjout = api;
 })(typeof window !== 'undefined' ? window : globalThis);

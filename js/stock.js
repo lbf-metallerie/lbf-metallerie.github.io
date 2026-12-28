@@ -369,7 +369,7 @@ const Stock = (() => {
     _majDatalistChantiers();
     _attacherEvenements();
     _monterSortir();
-    _monterAjoutProfils();
+    _monterAjout();
     _monterChantiers();
     _monterSuivi();
     _monterAdmin();
@@ -3565,11 +3565,11 @@ ${sections}
     _syncBoutonsVueToles();
 
     const btnProfil = document.getElementById('btn-ajout-profil');
-    if (btnProfil) btnProfil.addEventListener('click', () => AjoutProfils.ouvrir());
+    if (btnProfil) btnProfil.addEventListener('click', () => AjoutStock.ouvrir('profil'));
 
     ['btn-ajout-tole','btn-ajout-tole-tab'].forEach(id => {
       const el = document.getElementById(id);
-      if (el) el.addEventListener('click', () => _ouvrirModaleAjoutTole());
+      if (el) el.addEventListener('click', () => AjoutStock.ouvrir('tole'));
     });
 
     // ── Sélection multiple — checkboxes (délégation sur le tableau) ──
@@ -3683,7 +3683,7 @@ ${sections}
   function _initialiserModales() {
     // Fermeture au clic sur le fond
     document.querySelectorAll('.modale-bg').forEach(bg => {
-      if (bg.id === 'm-ajout-profil') return;   // sa saisie demande confirmation
+      if (bg.id === 'm-ajout-stock') return;   // sa saisie demande confirmation
       bg.addEventListener('click', e => {
         if (e.target === bg) _fermerModale(bg.id);
       });
@@ -3696,17 +3696,6 @@ ${sections}
       if (!panel || panel.style.display === 'none') return;
       if (!panel.contains(e.target) && !e.target.closest('.th-filtre-btn')) _fermerFiltrePanel();
     });
-
-    // ── Modale ajout tôle ─────────────────────────────────────
-    const mAT = document.getElementById('m-ajout-tole');
-    if (mAT) {
-      ['#at-epaisseur','#at-largeur','#at-longueur','#at-quantite'].forEach(sel => {
-        const el = mAT.querySelector(sel);
-        if (el) el.addEventListener('input', () => _atMajApercu(mAT));
-      });
-      const btnSoumettre = mAT.querySelector('.btn-soumettre');
-      if (btnSoumettre) btnSoumettre.addEventListener('click', () => _soumettreAjoutTole(mAT));
-    }
 
     // ── Modale sortie tôle ────────────────────────────────────
     const mST = document.getElementById('m-sortie-tole');
@@ -3952,80 +3941,73 @@ ${sections}
      MODALE AJOUT PROFILÉ
      ────────────────────────────────────────────────────────────── */
 
-  function _monterAjoutProfils() {
+  function _monterAjout() {
     if (!Auth.hasRight('can_add')) return;
-    AjoutProfils.monter({
+    AjoutStock.monter({
       familles: () => _sections?.standard || [], barres: () => _data.barres,
       monterLieu: _monterSelecteurLieu, lireLieu: _lireLieu, monterChantier: _monterPickerChantier, monterFournisseur: _monterPickerFournisseur,
-      prochainsIds: nb => CalculsStock.prochainsIds('P', _data.barres.map(b => b.id), nb),
+      typesTole: () => Object.entries(_LABEL_TYPE_TOLE),
+      prochainsIds: (sorte, nb) => CalculsStock.prochainsIds(sorte === 'tole' ? 'T' : 'P', _data.barres.map(b => b.id), nb),
       aValider: () => _statutNouvelAjout(Auth.getSession()).statut === 'en_attente',
-      enregistrer: _enregistrerAjoutProfils,
+      enregistrer: _enregistrerAjout,
     });
   }
 
-  /** Une barre par unité. Réservées : affectées au chantier ; sinon le chantier n'est que leur origine. */
-  async function _enregistrerAjoutProfils(lignes, { fournisseur, bl, reserver }) {
-    const session = Auth.getSession(), operateur = session?.identifiant || null;
-    const crees = await _creerElements(lignes.flatMap(l => {
-      const pml = _getDims(l.type, l.designation)?.pml || _data.barres.find(b => b.section_type === l.type && b.designation === l.designation)?.poids_ml || 0;
+  /** Une barre par unité, une fiche par ligne de tôles. Réservées : affectées au chantier ; sinon le chantier n'est que leur origine. */
+  async function _enregistrerAjout(sorte, lignes, { fournisseur, bl, reserver }) {
+    const session = Auth.getSession(), operateur = session?.identifiant || null, tole = sorte === 'tole';
+    const commun = l => {
       const affecte = reserver && !!l.chantier;
-      return Array.from({ length: l.nb }, () => ({
-        categorie: 'profil', section_type: l.type, designation: l.designation, longueur_m: l.longueur, poids_ml: pml,
-        poids_barre_kg: pml ? Math.round(l.longueur * pml * 10) / 10 : null, chantier_origine: l.chantier || null, lieu_stockage: l.lieu,
-        disponibilite: affecte ? 'affecte' : 'disponible', chantier_affectation: affecte ? l.chantier : null, classe_acier: l.nuance || null,
-        ref_commande: bl || null, fournisseur: fournisseur || null, ..._statutNouvelAjout(session), date_ajout: _dateAujourdhui(),
-        ajoute_par: operateur || 'inconnu', commentaire: l.commentaire,
-      }));
+      return { chantier_origine: l.chantier || (tole ? 'Non renseigné' : null), lieu_stockage: l.lieu, disponibilite: affecte ? 'affecte' : 'disponible',
+        chantier_affectation: affecte ? l.chantier : null, classe_acier: l.nuance || null, ref_commande: bl || null, fournisseur: fournisseur || null,
+        ..._statutNouvelAjout(session), date_ajout: _dateAujourdhui(), ajoute_par: operateur || 'inconnu', commentaire: l.commentaire };
+    };
+    const elements = {
+      profil(l) {
+        const pml = _getDims(l.type, l.designation)?.pml || _data.barres.find(b => b.section_type === l.type && b.designation === l.designation)?.poids_ml || 0;
+        return Array.from({ length: l.nb }, () => ({ categorie: 'profil', section_type: l.type, designation: l.designation, longueur_m: l.longueur, poids_ml: pml,
+          poids_barre_kg: pml ? Math.round(l.longueur * pml * 10) / 10 : null, ...commun(l) }));
+      },
+      tole(l) {
+        const poids = CalculsAjout.poidsTole(l.epaisseur, l.format);
+        return [{ categorie: 'tole', type_tole: l.type, epaisseur_mm: l.epaisseur, largeur_mm: l.format[0], longueur_mm: l.format[1], quantite: l.nb, is_chute: l.chute,
+          poids_unitaire_kg: poids, poids_total_kg: Math.round(poids * l.nb * 10) / 10, ...commun(l) }];
+      },
+    }[sorte];
+    const crees = await _creerElements(lignes.flatMap(elements));
+    await Promise.all(crees.map(b => {
+      const note = [bl, b.commentaire].filter(Boolean).join(' · ') || null;
+      return tole ? _enregistrerHistoriqueTole(b.id, 'ENTREE', null, b.quantite, b.chantier_affectation, operateur, note, b.lieu_stockage || null)
+        : _enregistrerHistorique(b.id, 'ENTREE', null, b.longueur_m, b.chantier_affectation, operateur, null, note, b.lieu_stockage || null);
     }));
-    await Promise.all(crees.map(b => _enregistrerHistorique(b.id, 'ENTREE', null, b.longueur_m, b.chantier_affectation, operateur, null, [bl, b.commentaire].filter(Boolean).join(' · ') || null, b.lieu_stockage || null)));
 
     _peuplerFiltres();
     _filtrer();
     _majBanniereRecents();
+    _majAlerteSeuil();
 
     let rang = 0;
-    const resume = lignes.map(l => ({ type: l.type, desig: l.designation, classe: l.nuance, longueur: l.longueur, qte: l.nb, ids: crees.slice(rang, rang += l.nb).map(b => b.id) }));
-    const uniques = cle => [...new Set(lignes.map(l => l[cle]).filter(Boolean))], lieux = uniques('lieu'), chantiers = uniques('chantier');
-    const parChantier = reserver && chantiers.length === 1 && lignes.every(l => l.chantier), unLieu = lieux.length === 1 && lignes.every(l => l.lieu);
-    _afficherResumeReception(resume, {
-      titre: `${crees.length} barre${crees.length > 1 ? 's' : ''} ajoutée${crees.length > 1 ? 's' : ''}`,
-      enteteParts: [['Rangement', lieux.join(', ')], [reserver ? 'Réservé à' : 'Chantier d\'origine', chantiers.map(_labelChantier).join(', ')], ['Fournisseur', fournisseur], ['BL', bl]]
+    const nb = lignes.reduce((n, l) => n + l.nb, 0), s = nb > 1 ? 's' : '', lieux = [...new Set(lignes.map(l => l.lieu))], chantiers = [...new Set(lignes.map(l => l.chantier).filter(Boolean))];
+    const filtre = !tole && reserver && chantiers.length === 1 && lignes.every(l => l.chantier) ? ['chantier', chantiers[0]] : lieux.length === 1 && lieux[0] ? ['lieu', lieux[0]] : [];
+    _afficherResumeReception(lignes.map(l => ({ nom: tole ? `${_fr(l.epaisseur, 2)} mm ${_LABEL_TYPE_TOLE[l.type] || l.type}` : _libelleElement({ categorie: 'profil', section_type: l.type, designation: l.designation }),
+      taille: tole ? `${l.format.join(' × ')}${l.chute ? ' (chute)' : ''}` : `${_fr(l.longueur, 3)} m`, nuance: l.nuance, lieu: l.lieu, qte: l.nb,
+      ids: crees.slice(rang, rang += tole ? 1 : l.nb).map(b => b.id) })), {
+      titre: `${nb} ${tole ? 'tôle' : 'barre'}${s} ajoutée${s}`,
+      enteteParts: [[reserver ? 'Réservé à' : 'Chantier d\'origine', chantiers.map(_labelChantier).join(', ')], ['Fournisseur', fournisseur], ['BL', bl]]
         .filter(([, v]) => v).map(([nom, v]) => `${nom} : <strong>${_e(v)}</strong>`),
-      ...(parChantier ? { filtreChamp: 'chantier', filtreValeur: chantiers[0] } : unLieu ? { filtreChamp: 'lieu', filtreValeur: lieux[0] } : {}),
+      onglet: tole ? 'toles' : 'profils', filtreChamp: filtre[0], filtreValeur: filtre[1],
     });
-  }
-
-  /**
-   * Recalcule et affiche le poids de la barre
-   * @param {HTMLElement} m — modale
-   * @param {string} inpId — sélecteur de l'input longueur
-   */
-  function _apMajPoids(m, inpId = '#ap-longueur') {
-    const inpLong = m.querySelector(inpId);
-    const spanPoids = m.querySelector('[id$="-poids-calc"]');
-    if (!inpLong || !spanPoids) return;
-
-    const longueur = parseFloat(inpLong.value);
-    const poidsml  = parseFloat(m.dataset.poidsml);
-
-    if (!isNaN(longueur) && longueur > 0 && !isNaN(poidsml) && poidsml > 0) {
-      spanPoids.textContent = `${(longueur * poidsml).toFixed(1)} kg`;
-      spanPoids.style.color = 'var(--vert)';
-    } else {
-      spanPoids.textContent = '—';
-      spanPoids.style.color = '#aaa';
-    }
   }
 
   /**
    * Affiche le modal de résumé après un ajout de barres (réception de commande
    * ou ajout direct en inventaire). Permet à l'opérateur de noter les IDs et
    * de filtrer directement dans le stock.
-   * @param {Array} resumeLignes — [{ type, desig, classe, longueur, qte, ids }]
+   * @param {Array} resumeLignes — [{ nom, taille, nuance, lieu, qte, ids }]
    * @param {Object} opts — { titre, enteteParts: [string], filtreChamp: 'chantier'|'lieu', filtreValeur }
    */
   function _afficherResumeReception(resumeLignes, opts = {}) {
-    const { titre = 'Réception enregistrée', enteteParts = [], filtreChamp, filtreValeur } = opts;
+    const { titre, enteteParts, onglet, filtreChamp, filtreValeur } = opts, filtres = onglet === 'toles' ? _filtresT : _filtresP;
     const m = document.getElementById('m-reception-resume');
     if (!m) return;
 
@@ -4034,36 +4016,23 @@ ${sections}
 
     // En-tête récapitulatif
     const entete = m.querySelector('#resume-entete');
-    entete.innerHTML = enteteParts.length
-      ? enteteParts.join(' &nbsp;·&nbsp; ')
-      : '<em>Aucune information complémentaire</em>';
+    entete.innerHTML = enteteParts.join(' &nbsp;·&nbsp; ');
+    entete.hidden = !enteteParts.length;
 
     // Tableau des lignes
     const tbody = m.querySelector('#resume-tbody');
-    tbody.innerHTML = '';
-    resumeLignes.forEach(({ type, desig, classe, longueur, qte, ids }) => {
-      const tr = document.createElement('tr');
-      const idBadges = ids.map(id => `<span class="chip-id">${_e(id)}</span>`).join(' ');
-      tr.innerHTML = `
-        <td><strong>${_e(type)}</strong></td>
-        <td>${_e(desig)}</td>
-        <td>${classe ? `<span class="badge-classe-acier">${_e(classe)}</span>` : '—'}</td>
-        <td>${_fr(longueur, 3)} m</td>
-        <td style="text-align:center">${qte}</td>
-        <td class="td-ids-resume">${idBadges}</td>
-      `;
-      tbody.appendChild(tr);
-    });
+    tbody.innerHTML = resumeLignes.map(l => `<tr><td><strong>${_e(l.nom)}</strong></td><td>${_e(l.taille)}</td><td>${_e(l.nuance) || '—'}</td><td>${_e(l.lieu) || 'Sans rangement'}</td>
+      <td style="text-align:center">${l.qte}</td><td class="td-ids-resume">${l.ids.map(id => `<span class="chip-id">${_e(id)}</span>`).join(' ')}</td></tr>`).join('');
 
     // Bouton "Voir dans le stock"
     const btnFiltrer = m.querySelector('#btn-resume-filtrer');
     if (btnFiltrer) {
-      if (filtreChamp && filtreValeur && _filtresP[filtreChamp]) {
+      if (filtreChamp && filtreValeur) {
         btnFiltrer.style.display = '';
         btnFiltrer.onclick = () => {
           _fermerModale('m-reception-resume');
-          _basculerOnglet('profils');
-          _filtresP[filtreChamp].clear(); _filtresP[filtreChamp].add(filtreValeur);
+          _basculerOnglet(onglet);
+          filtres[filtreChamp].clear(); filtres[filtreChamp].add(filtreValeur);
           _filtrer();
         };
       } else {
@@ -4106,136 +4075,6 @@ ${sections}
       selDesig.appendChild(o);
     });
   }
-
-  /* ──────────────────────────────────────────────────────────────
-     MODALE AJOUT TÔLE
-     ────────────────────────────────────────────────────────────── */
-
-  function _ouvrirModaleAjoutTole() {
-    const m = document.getElementById('m-ajout-tole');
-    if (!m) return;
-
-    // Réinitialiser
-    m.querySelectorAll('input[type="text"], input[type="number"], textarea').forEach(el => { el.value = ''; });
-    m.querySelectorAll('select').forEach(el => { el.selectedIndex = 0; });
-    const chute = m.querySelector('#at-chute');
-    if (chute) chute.checked = false;
-    // Remettre quantite à 1
-    const qty = m.querySelector('#at-quantite');
-    if (qty) qty.value = '1';
-
-    _monterSelecteurLieu(m.querySelector('#at-lieu'));
-    _monterPickerChantier('at-chantier-picker', 'at-chantier');
-    _majNoteStatut(m, '.at-note-statut');
-    _atMajApercu(m);
-
-    _ouvrirModale('m-ajout-tole');
-  }
-
-  /**
-   * Met à jour l'aperçu poids et dimensions dans la modale tôle
-   * @param {HTMLElement} m
-   */
-  function _atMajApercu(m) {
-    const ep  = parseFloat(m.querySelector('#at-epaisseur')?.value);
-    const lrg = parseFloat(m.querySelector('#at-largeur')?.value);
-    const lng = parseFloat(m.querySelector('#at-longueur')?.value);
-    const qty = parseInt(m.querySelector('#at-quantite')?.value) || 1;
-
-    const spanEp   = m.querySelector('#at-aff-ep');
-    const spanLrg  = m.querySelector('#at-aff-lrg');
-    const spanLng  = m.querySelector('#at-aff-lng');
-    const spanQty  = m.querySelector('#at-aff-qty');
-    const spanSurf = m.querySelector('#at-aff-surf');
-    const spanPds  = m.querySelector('#at-aff-poids');
-    const spanTot  = m.querySelector('#at-aff-total');
-
-    if (spanEp)  spanEp.textContent  = !isNaN(ep)  ? `${ep} mm`  : '—';
-    if (spanLrg) spanLrg.textContent = !isNaN(lrg) ? `${lrg} mm` : '—';
-    if (spanLng) spanLng.textContent = !isNaN(lng) ? `${lng} mm` : '—';
-    if (spanQty) spanQty.textContent = `${qty} pièce${qty > 1 ? 's' : ''}`;
-
-    if (!isNaN(lrg) && !isNaN(lng)) {
-      const sU = (lrg / 1000) * (lng / 1000);
-      if (spanSurf) { spanSurf.textContent = `${(sU * qty).toFixed(2)} m² (${sU.toFixed(2)}/pièce)`; spanSurf.style.color = 'var(--vert)'; }
-    } else {
-      if (spanSurf) { spanSurf.textContent = '—'; spanSurf.style.color = '#aaa'; }
-    }
-
-    // Poids = épaisseur(m) × largeur(m) × longueur(m) × densité acier (kg/m³ = 7850)
-    if (!isNaN(ep) && !isNaN(lrg) && !isNaN(lng)) {
-      const pU = (ep / 1000) * (lrg / 1000) * (lng / 1000) * 7850;
-      const pT = pU * qty;
-      if (spanPds) { spanPds.textContent = `${pU.toFixed(1)} kg`; spanPds.style.color = 'var(--vert)'; }
-      if (spanTot) { spanTot.textContent = `${pT.toFixed(1)} kg`; spanTot.style.color = 'var(--vert)'; }
-    } else {
-      if (spanPds) { spanPds.textContent = '—'; spanPds.style.color = '#aaa'; }
-      if (spanTot) { spanTot.textContent = '—'; spanTot.style.color = '#aaa'; }
-    }
-  }
-
-  /**
-   * Soumet le formulaire d'ajout de tôle
-   * @param {HTMLElement} m
-   */
-  async function _soumettreAjoutTole(m) {
-    const ep   = parseFloat(m.querySelector('#at-epaisseur')?.value);
-    const lrg  = parseFloat(m.querySelector('#at-largeur')?.value);
-    const lng  = parseFloat(m.querySelector('#at-longueur')?.value);
-    const qty  = parseInt(m.querySelector('#at-quantite')?.value) || 1;
-    const type    = m.querySelector('#at-type-tole')?.value?.trim() || '';
-    const classe  = m.querySelector('#at-classe')?.value?.trim() || null;
-    const refCmd  = m.querySelector('#at-ref-cmd')?.value?.trim() || '';
-    const isChute = m.querySelector('#at-chute')?.checked || false;
-    const chantier    = m.querySelector('#at-chantier')?.value?.trim();
-    const lieu        = _lireLieu(m.querySelector('#at-lieu'));
-    const dispo       = m.querySelector('#at-dispo')?.value || 'disponible';
-    const commentaire = m.querySelector('#at-commentaire')?.value?.trim() || '';
-
-    // Validation
-    if (isNaN(ep)  || ep  <= 0) return _signalerErreur(m, '#at-epaisseur',   'L\'épaisseur est obligatoire');
-    if (isNaN(lrg) || lrg <= 0) return _signalerErreur(m, '#at-largeur',     'La largeur est obligatoire');
-    if (isNaN(lng) || lng <= 0) return _signalerErreur(m, '#at-longueur',    'La longueur est obligatoire');
-    if (!type)                   return _signalerErreur(m, '#at-type-tole',   'Le type de tôle est obligatoire');
-
-    const session = Auth.getSession();
-
-    const poidsU = Math.round(((ep/1000)*(lrg/1000)*(lng/1000)*7850)*10)/10;
-    const poidsT = Math.round(poidsU * qty * 10) / 10;
-
-    const tole = {
-      categorie: 'tole',
-      type_tole: type,
-      classe_acier: classe,
-      epaisseur_mm: ep,
-      largeur_mm: lrg,
-      longueur_mm: lng,
-      quantite: qty,
-      is_chute: isChute,
-      ref_commande: refCmd || null,
-      poids_unitaire_kg: poidsU,
-      poids_total_kg: poidsT,
-      chantier_origine: chantier || 'Non renseigné',
-      lieu_stockage: lieu,
-      disponibilite: dispo,
-      chantier_affectation: null,
-      ..._statutNouvelAjout(session),
-      date_ajout: _dateAujourdhui(),
-      ajoute_par: session?.identifiant || 'inconnu',
-      commentaire
-    };
-
-    const [{ id: nouvelleId }] = await _creerElements([tole]);
-    await _enregistrerHistoriqueTole(nouvelleId, 'ENTREE', null, qty, chantier || null, session?.identifiant || null, commentaire || null, lieu || null);
-    _fermerModale('m-ajout-tole');
-    _peuplerFiltres();
-    _filtrer();
-    _majBanniereRecents();
-    _majAlerteSeuil();
-
-    _notif(`Tôle ${ep}mm (${_LABEL_TYPE_TOLE[type] || type}) ajoutée (${nouvelleId})`, 'succes');
-  }
-
 
   /* ──────────────────────────────────────────────────────────────
      MODALE SORTIE CHANTIER (tôle)
@@ -6018,7 +5857,7 @@ ${sections}
         longueur_apres_m: qtyApres  ?? null,
         chantier:         chantier  || null,
         operateur:        operateur || null,
-        valide_par:       commentaire || null,
+        valide_par:       null,
         commentaire:      commentaire || null,
         lieu:             lieu       || null,
         details:          details    || null,
@@ -9048,10 +8887,7 @@ ${sections}
       racks: () => _racks, barres: () => _data.barres, nom: _nomFiche,
       reserve: id => _debits.find(d => d.etat === 'reserve' && (d.reservations || []).some(r => r.id === id))?.nom || '',
       change: _majMessages, recharger: _relireStock,
-      ajouter(type, lieu) {
-        if (type === 'tole') { _ouvrirModaleAjoutTole(); _monterSelecteurLieu(document.getElementById('at-lieu'), lieu); }
-        else AjoutProfils.ouvrir(lieu);
-      },
+      ajouter: (type, lieu) => AjoutStock.ouvrir(type === 'tole' ? 'tole' : 'profil', lieu),
     });
   }
 

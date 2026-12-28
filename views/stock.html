@@ -301,16 +301,16 @@
     .fiche-saisie .modale-titre { font: bold 20px Tahoma, sans-serif; letter-spacing: 0; text-transform: none; } .fiche-saisie :is(.fiche-infos, #dprofil-utiliser-zone) :is(select, input:not([type=radio]), textarea, button) { min-height: 44px; border-radius: 6px !important; font-size: 16px !important; }
     @media (max-width: 768px) { .modale-bg:is(.fiche-vue, .fiche-saisie) { align-items: flex-end; padding: env(safe-area-inset-top, 0px) 0 0; } .modale-bg:is(.fiche-vue, .fiche-saisie) .modale { width: 100%; max-width: 100%; border-radius: 12px 12px 0 0; } .fiche-vue .modale { height: 92dvh; } .fiche-saisie .modale > .fiche-infos { grid-template-columns: 1fr; } }
     /* Ajouter des profilés */
-    #m-ajout-profil .modale { display: flex; flex-direction: column; width: 940px; height: min(760px, 92dvh); padding: 0; overflow: hidden; font: 14px/1.4 Tahoma, sans-serif; color: #222; } .aj-tete { display: flex; flex: none; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid #ddd; } .aj-tete h2 { font-size: 21px; } .aj-corps { flex: 1; min-height: 0; padding: 4px 20px 20px; overflow-y: auto; overscroll-behavior: contain; } .aj-corps h3 { margin: 18px 0 8px; font-size: 16px; color: #333; } .aj-note { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--or-bg); color: #6d5000; }
-    .aj-ligne { margin-bottom: 8px; padding: 12px 14px 6px; border: 1px solid #d0d0d0; border-radius: 8px; background: #f7f7f8; } .aj-champs { display: grid; grid-template-columns: minmax(0, 1fr) 130px 90px 150px 44px; gap: 10px; align-items: end; } .aj-champs label, .aj-champ { display: grid; gap: 4px; align-content: start; min-width: 0; font-size: 13px; color: #5a5a5a; }
-    #m-ajout-profil :is(input:not([type=checkbox]), select) { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid #bbb; border-radius: 8px; background: white; color: #222; font: 16px Tahoma, sans-serif; box-sizing: border-box; } #m-ajout-profil :is(input, select):focus { outline: 2px solid var(--rouge); outline-offset: -1px; border-color: var(--rouge); } #m-ajout-profil [aria-invalid] { border-color: #c01d24; background: #fdeeee; }
+    #m-ajout-stock .modale { display: flex; flex-direction: column; width: 940px; height: min(760px, 92dvh); padding: 0; overflow: hidden; font: 14px/1.4 Tahoma, sans-serif; color: #222; } .aj-tete { display: flex; flex: none; justify-content: space-between; align-items: center; padding: 12px 20px; border-bottom: 1px solid #ddd; } .aj-tete h2 { font-size: 21px; } .aj-corps { flex: 1; min-height: 0; padding: 4px 20px 20px; overflow-y: auto; overscroll-behavior: contain; } .aj-corps h3 { margin: 18px 0 8px; font-size: 16px; color: #333; } .aj-note { margin-top: 12px; padding: 10px 14px; border-radius: 8px; background: var(--or-bg); color: #6d5000; }
+    .aj-ligne { margin-bottom: 8px; padding: 12px 14px 6px; border: 1px solid #d0d0d0; border-radius: 8px; background: #f7f7f8; } .aj-champs { display: grid; grid-template-columns: minmax(0, 1fr) 130px 90px 150px 44px; gap: 10px; align-items: end; } .aj-tole .aj-champs { grid-template-columns: 130px minmax(0, 1fr) minmax(0, 1.2fr) 90px 150px 44px; } .aj-bas { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 20px; align-items: end; margin-top: 8px; padding-bottom: 6px; } .aj-champs label, .aj-champ { display: grid; gap: 4px; align-content: start; min-width: 0; font-size: 13px; color: #5a5a5a; }
+    #m-ajout-stock :is(input:not([type=checkbox]), select) { width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid #bbb; border-radius: 8px; background: white; color: #222; font: 16px Tahoma, sans-serif; box-sizing: border-box; } #m-ajout-stock :is(input, select):focus { outline: 2px solid var(--rouge); outline-offset: -1px; border-color: var(--rouge); } #m-ajout-stock [aria-invalid] { border-color: #c01d24; background: #fdeeee; }
     .aj-suppr { height: 44px; border: 0; background: none; color: #777; font-size: 17px; cursor: pointer; } .aj-suppr:hover { color: #a3161c; } .aj-section { position: relative; min-width: 0; }
     .aj-liste { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 5; max-height: 300px; padding: 5px; border: 1px solid #bbb; border-radius: 8px; background: white; box-shadow: 0 10px 28px rgba(0,0,0,.25); overflow-y: auto; } .aj-liste button { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 4px 10px; border: 0; border-radius: 6px; background: none; color: #222; font: 14px Tahoma, sans-serif; text-align: left; cursor: pointer; } .aj-liste button:hover { background: #f3f3f3; } .aj-liste [aria-selected=true] { background: #e8edf5; } .aj-liste strong { font-size: 16px; } .aj-liste small { font-size: 13px; color: #5a5a5a; text-align: right; } .aj-liste p { padding: 12px; color: #5a5a5a; }
     .aj-info { display: flex; justify-content: space-between; align-items: center; gap: 12px; } .aj-info span { font-weight: bold; color: #2d5f32; } .aj-info button { min-height: 40px; margin-left: auto; padding: 0; border: 0; background: none; color: #a3161c; font: 13px Tahoma, sans-serif; text-decoration: underline; text-align: right; cursor: pointer; } .aj-faute { margin: 6px 0; color: #b3161d; font-weight: bold; }
     .aj-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 12px; padding: 8px 0 10px; border-top: 1px solid #ddd; } .aj-options[hidden] { display: none; } .aj-ajouts { display: flex; flex-wrap: wrap; gap: 8px; } .aj-commun { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; } .aj-case { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: 14px; color: #222; } .aj-case:has(:disabled) { color: #777; } .aj-case input { width: 20px; height: 20px; }
-    #m-ajout-profil :is(.ch-btn-creer, .fv-btn-creer, .ch-btn-confirmer, .fv-btn-confirmer, .ch-btn-annuler, .fv-btn-annuler) { min-height: 44px; padding: 0 12px !important; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 14px Tahoma, sans-serif !important; cursor: pointer; }
+    #m-ajout-stock :is(.ch-btn-creer, .fv-btn-creer, .ch-btn-confirmer, .fv-btn-confirmer, .ch-btn-annuler, .fv-btn-annuler) { min-height: 44px; padding: 0 12px !important; border: 1px solid #c4c4c4; border-radius: 8px; background: white; color: #222; font: 14px Tahoma, sans-serif !important; cursor: pointer; }
     .aj-pied { display: flex; flex: none; align-items: center; gap: 8px; padding: 12px 20px calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #ccc; } .aj-pied p { flex: 1; min-width: 0; } .aj-pied :is(strong, small) { display: block; } .aj-pied strong { font-size: 16px; } .aj-pied small { font-size: 13px; color: #5a5a5a; } .aj-pied .ch-bouton { min-height: 48px; padding: 0 20px; font-size: 15px; }
-    @media (max-width: 768px) { #m-ajout-profil { align-items: flex-end; padding: env(safe-area-inset-top, 0px) 0 0; } #m-ajout-profil .modale { width: 100%; max-width: 100%; height: 94dvh; border-radius: 12px 12px 0 0; } .aj-tete { padding: 8px 14px; } .aj-corps { padding: 0 14px 20px; } .aj-champs { grid-template-columns: 1fr 72px 1.1fr 40px; gap: 8px; } .aj-section { grid-column: 1 / 4; } .aj-suppr { grid-column: 4; grid-row: 1; } .aj-champs > label:last-of-type { grid-column: 3 / 5; } .aj-ajouts .ch-bouton { flex: 1 1 100%; } .aj-commun { grid-template-columns: minmax(0, 1fr); } .aj-pied { flex-wrap: wrap; padding-inline: 14px; } .aj-pied p { flex-basis: 100%; } .aj-pied p:empty { display: none; } .aj-pied .ch-bouton:last-child { flex: 1; } }
+    @media (max-width: 768px) { #m-ajout-stock { align-items: flex-end; padding: env(safe-area-inset-top, 0px) 0 0; } #m-ajout-stock .modale { width: 100%; max-width: 100%; height: 94dvh; border-radius: 12px 12px 0 0; } .aj-tete { padding: 8px 14px; } .aj-corps { padding: 0 14px 20px; } .aj-champs { grid-template-columns: 1fr 72px 1.1fr 40px; gap: 8px; } .aj-section { grid-column: 1 / 4; } .aj-tole .aj-champs { grid-template-columns: 1fr 1fr 40px; } .aj-tole .aj-suppr { grid-column: 3; } .aj-tole .aj-champs > label:last-of-type { grid-column: 2 / 4; } .aj-tole .aj-champs > label:nth-of-type(3) { grid-column: 1 / 3; } .aj-tole .aj-champs > label:nth-of-type(4) { grid-column: 1; } .aj-bas { grid-template-columns: minmax(0, 1fr); } .aj-suppr { grid-column: 4; grid-row: 1; } .aj-champs > label:last-of-type { grid-column: 3 / 5; } .aj-ajouts .ch-bouton { flex: 1 1 100%; } .aj-commun { grid-template-columns: minmax(0, 1fr); } .aj-pied { flex-wrap: wrap; padding-inline: 14px; } .aj-pied p { flex-basis: 100%; } .aj-pied p:empty { display: none; } .aj-pied .ch-bouton:last-child { flex: 1; } }
     /* Inventaire et scan */
     #section-inventaire h2 { font-size: 22px; line-height: 1.2; overflow-wrap: anywhere; } #section-inventaire h3 { margin: 20px 2px 8px; font-size: 15px; color: #444; } #section-inventaire svg { flex: none; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } #section-inventaire .ad-ligne > svg:last-child { width: 18px; color: #777; } #section-inventaire .inv-retour { display: grid; } #section-inventaire small.inv-jamais { color: #a3161c; }
     .inv-scan { display: flex; justify-content: center; align-items: center; gap: 12px; width: 100%; min-height: 60px; border: 0; border-radius: 8px; background: var(--noir); color: white; font: bold 17px Tahoma, sans-serif; cursor: pointer; } .inv-avance { height: 10px; border-radius: 5px; background: #d4d4d4; overflow: hidden; } .inv-avance i { display: block; height: 100%; background: var(--vert); } .inv-lieu { display: flex; justify-content: space-between; align-items: center; min-height: 44px; margin-top: 14px; } #section-inventaire .inv-lieu h3 { margin: 0 2px; font-size: 17px; color: #222; } .inv-lieu button { min-height: 44px; padding: 0 4px; border: 0; background: none; color: #a3161c; font: 15px Tahoma, sans-serif; text-decoration: underline; cursor: pointer; }
@@ -1882,18 +1882,18 @@
   <!-- ══════════════════════════════════════════════════════════════
        MODALE 1 — AJOUT PROFILÉ
        ══════════════════════════════════════════════════════════════ -->
-  <div id="m-ajout-profil" class="modale-bg" role="dialog" aria-modal="true" aria-labelledby="aj-titre">
+  <div id="m-ajout-stock" class="modale-bg" role="dialog" aria-modal="true" aria-labelledby="aj-titre">
     <div class="modale">
-      <header class="aj-tete"><h2 id="aj-titre">Ajouter des profilés</h2><button type="button" class="fiche-fermer" data-aj="fermer" aria-label="Fermer">✕</button></header>
+      <header class="aj-tete"><h2 id="aj-titre">Ajouter au stock</h2><button type="button" class="fiche-fermer" data-aj="fermer" aria-label="Fermer">✕</button></header>
       <div class="aj-corps">
-        <p id="aj-note" class="aj-note" hidden>Ces barres seront visibles après validation par un administrateur.</p>
-        <h3>Barres</h3>
+        <p id="aj-note" class="aj-note" hidden>Cet ajout sera visible après validation par un administrateur.</p>
+        <h3 id="aj-titre-lignes">Barres</h3>
         <div id="aj-lignes"></div>
-        <div class="aj-ajouts"><button type="button" class="ch-bouton" data-aj="meme">+ Même section, autre longueur</button><button type="button" class="ch-bouton" data-aj="autre">+ Autre section</button></div>
-        <h3>Pour toutes les barres</h3>
+        <div class="aj-ajouts"><button type="button" class="ch-bouton" data-aj="meme" id="aj-meme"></button><button type="button" class="ch-bouton" data-aj="autre" id="aj-autre"></button></div>
+        <datalist id="aj-formats"></datalist>
+        <h3>Pour toutes les lignes</h3>
         <div class="aj-commun">
-          <div class="aj-champ">Rangement<div id="ap-lieu" class="lieu-cascade"></div></div>
-          <div class="aj-champ">Chantier (facultatif)<div id="aj-chantier"></div><label class="aj-case"><input type="checkbox" id="aj-reserver" disabled> Réserver les barres à ce chantier</label></div>
+          <div class="aj-champ">Chantier (facultatif)<div id="aj-chantier"></div><label class="aj-case"><input type="checkbox" id="aj-reserver" disabled> <span id="aj-reserver-texte"></span></label></div>
           <div class="aj-champ">Fournisseur (facultatif)<div id="aj-fournisseur"></div></div>
           <label class="aj-champ">N° de commande ou de BL (facultatif)<input type="text" id="aj-bl" maxlength="80" autocomplete="off"></label>
         </div>
@@ -1916,155 +1916,17 @@
       <div class="table-lignes-cmd-wrap" style="margin-top:12px">
         <table class="resume-table">
           <thead>
-            <tr>
-              <th>Type</th>
-              <th>Désig.</th>
-              <th>Nuance</th>
-              <th>Longueur</th>
-              <th style="text-align:center">Qté</th>
-              <th>N° des barres</th>
-            </tr>
+            <tr><th>Article</th><th>Taille</th><th>Nuance</th><th>Rangement</th><th style="text-align:center">Nombre</th><th>Numéros</th></tr>
           </thead>
           <tbody id="resume-tbody"></tbody>
         </table>
       </div>
 
-      <p class="resume-hint">Notez ces numéros sur les barres avant de les ranger en stock.</p>
+      <p class="resume-hint">Notez ces numéros avant le rangement.</p>
 
       <div class="modale-footer">
         <button class="btn-modale btn-modale-gris" id="btn-resume-fermer">Fermer</button>
         <button class="btn-modale btn-modale-rouge" id="btn-resume-filtrer">Voir dans le stock →</button>
-      </div>
-    </div>
-  </div>
-
-  <div id="m-ajout-tole" class="modale-bg" role="dialog" aria-modal="true" aria-label="Ajouter une tôle">
-    <div class="modale modale-lg">
-      <div class="modale-titre">Ajouter une tôle au stock</div>
-
-      <!-- Schéma tôle en perspective -->
-      <div class="schema-zone">
-        <div class="schema-svg-zone">
-          <div class="schema-titre">Tôle plate</div>
-          <svg width="155" height="115" viewBox="0 0 155 115">
-            <polygon points="28,42 118,42 118,60 28,60" fill="#d0d8e0" stroke="#555" stroke-width="1.5"/>
-            <polygon points="118,42 138,27 138,45 118,60" fill="#b0bbc8" stroke="#555" stroke-width="1.5"/>
-            <polygon points="28,42 48,27 138,27 118,42" fill="#c8d4de" stroke="#555" stroke-width="1.5"/>
-            <line x1="122" y1="42" x2="144" y2="42" stroke="#d22323" stroke-width="1" stroke-dasharray="3,2"/>
-            <line x1="122" y1="60" x2="144" y2="60" stroke="#d22323" stroke-width="1" stroke-dasharray="3,2"/>
-            <line x1="142" y1="42" x2="142" y2="60" stroke="#d22323" stroke-width="1.5"/>
-            <text x="149" y="53" font-size="9" fill="#d22323" font-family="Tahoma">e</text>
-            <line x1="28" y1="67" x2="118" y2="67" stroke="#d22323" stroke-width="1.5"/>
-            <line x1="28" y1="63" x2="28"  y2="71" stroke="#d22323" stroke-width="1"/>
-            <line x1="118" y1="63" x2="118" y2="71" stroke="#d22323" stroke-width="1"/>
-            <text x="73" y="79" font-size="9" fill="#d22323" font-family="Tahoma" text-anchor="middle">Largeur</text>
-            <text x="88" y="38" font-size="9" fill="#d22323" font-family="Tahoma" text-anchor="middle">Longueur →</text>
-          </svg>
-        </div>
-        <!-- Aperçu en temps réel -->
-        <div class="schema-dims">
-          <h4>Aperçu de la saisie</h4>
-          <div class="dim-row"><span class="dim-label">e — Épaisseur</span><span class="dim-val" id="at-aff-ep">—</span></div>
-          <div class="dim-row"><span class="dim-label">Largeur</span><span class="dim-val" id="at-aff-lrg">—</span></div>
-          <div class="dim-row"><span class="dim-label">Longueur</span><span class="dim-val" id="at-aff-lng">—</span></div>
-          <div class="dim-row"><span class="dim-label">Quantité</span><span class="dim-val" id="at-aff-qty">—</span></div>
-          <div class="dim-row"><span class="dim-label">Surface unitaire</span><span class="dim-val" id="at-aff-surf" style="color:#aaa">—</span></div>
-          <div class="dim-row"><span class="dim-label">Poids unitaire</span><span class="dim-val" id="at-aff-poids" style="color:#aaa">—</span></div>
-          <div class="dim-row"><span class="dim-label">Poids total</span><span class="dim-val" id="at-aff-total" style="color:#aaa">—</span></div>
-        </div>
-      </div>
-
-      <!-- Ligne 1 : dimensions -->
-      <div class="form-cols3">
-        <div class="fr">
-          <label>Épaisseur (mm) <span style="color:var(--rouge)">*</span></label>
-          <input type="number" id="at-epaisseur" placeholder="10" min="1" step="0.5">
-        </div>
-        <div class="fr">
-          <label>Largeur (mm) <span style="color:var(--rouge)">*</span></label>
-          <input type="number" id="at-largeur" placeholder="1000" min="1">
-        </div>
-        <div class="fr">
-          <label>Longueur (mm) <span style="color:var(--rouge)">*</span></label>
-          <input type="number" id="at-longueur" placeholder="2000" min="1">
-        </div>
-      </div>
-
-      <!-- Ligne 2 : type, classe, quantité, ref commande -->
-      <div class="form-cols2">
-        <div class="fr">
-          <label>Type de tôle <span style="color:var(--rouge)">*</span></label>
-          <select id="at-type-tole">
-            <option value="">— Choisir —</option>
-            <option value="noir">Noir</option>
-            <option value="inox">Inox</option>
-            <option value="larmee">Larmée</option>
-            <option value="corten">Corten</option>
-            <option value="galva">Galvanisé</option>
-          </select>
-        </div>
-        <div class="fr">
-          <label>Classe d'acier</label>
-          <select id="at-classe">
-            <option value="">— Classe —</option>
-            <option value="S235">S235</option>
-            <option value="S275">S275</option>
-            <option value="S355">S355</option>
-            <option value="S420">S420</option>
-            <option value="S460">S460</option>
-            <option value="S690">S690</option>
-          </select>
-        </div>
-      </div>
-      <div class="form-cols2">
-        <div class="fr">
-          <label>Quantité</label>
-          <input type="number" id="at-quantite" placeholder="1" min="1" value="1">
-        </div>
-        <div class="fr">
-          <label>Réf. commande</label>
-          <input type="text" id="at-ref-cmd" placeholder="CMD-2024-XXX">
-        </div>
-      </div>
-
-      <!-- Ligne 3 : chantier, lieu -->
-      <div class="form-cols2">
-        <div class="fr">
-          <label>Chantier d'origine</label>
-          <div id="at-chantier-picker"></div>
-        </div>
-        <div class="fr">
-          <label>Lieu de stockage</label>
-          <div id="at-lieu" class="lieu-cascade"></div>
-        </div>
-      </div>
-
-      <!-- Ligne 4 : dispo, commentaire, chute -->
-      <div class="form-cols2">
-        <div class="fr">
-          <label>Disponibilité</label>
-          <select id="at-dispo">
-            <option value="disponible">Disponible</option>
-            <option value="affecte">Affecté à un chantier</option>
-          </select>
-        </div>
-        <div class="fr">
-          <label>Commentaire</label>
-          <textarea id="at-commentaire" placeholder="Précisions…" style="min-height:40px"></textarea>
-        </div>
-      </div>
-      <div class="fr" style="margin-top:6px">
-        <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-weight:normal">
-          <input type="checkbox" id="at-chute" style="width:auto;margin:0">
-          C'est une chute (reste de découpe d'une tôle existante)
-        </label>
-      </div>
-
-      <div class="at-note-statut note-statut note-statut-attente"></div>
-
-      <div class="modale-footer">
-        <button class="btn-modale btn-modale-gris" onclick="document.getElementById('m-ajout-tole').classList.remove('open')">Annuler</button>
-        <button class="btn-modale btn-modale-rouge btn-soumettre">Enregistrer</button>
       </div>
     </div>
   </div>
@@ -2996,8 +2858,9 @@
   <script src="../js/calculs-profils.js?v=20261280"></script>
   <script src="../js/calculs-fiche.js?v=20261290"></script>
   <script src="../js/fiche.js?v=20261281"></script>
-  <script src="../js/calculs-ajout.js?v=20261320"></script>
-  <script src="../js/ajout.js?v=20261320"></script>
+  <script src="../js/calculs-toles.js?v=20261227"></script>
+  <script src="../js/calculs-ajout.js?v=20261330"></script>
+  <script src="../js/ajout.js?v=20261330"></script>
   <script src="../js/sortir.js?v=20261250"></script>
   <script src="../js/calculs-chantiers.js?v=20261250"></script>
   <script src="../js/chantiers.js?v=20261300"></script>
@@ -3008,7 +2871,7 @@
   <script src="../js/scanner.js?v=20261290"></script>
   <script src="../js/inventaire.js?v=20261300"></script>
   <script src="../js/admin.js?v=20261290"></script>
-  <script src="../js/stock.js?v=20261320"></script>
+  <script src="../js/stock.js?v=20261330"></script>
 
 </body>
 </html>

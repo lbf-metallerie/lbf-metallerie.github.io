@@ -32,5 +32,14 @@ test('fautes et total', () => {
   assert.strictEqual(A.faute({ section, longueur: 'abc', nb: 1 }).champ, 'longueur');
   assert.strictEqual(A.faute({ section, longueur: '6', nb: NaN }).champ, 'nb');
   assert.strictEqual(A.faute({ section, longueur: '6', nb: 2 }), null);
-  assert.deepStrictEqual(A.total([{ section, longueur: '6000', nb: 2 }, { section: null, longueur: '6', nb: 1 }]), { nb: 2, m: 12, kg: 12 * 22.4 });
+  assert.deepStrictEqual(A.total([{ section, longueur: '6000', nb: 2 }, { section: null, longueur: '6', nb: 1 }]), { nb: 2, mesure: 12, kg: 12 * 22.4 });
+});
+
+test('tôles : épaisseur, format, fautes et poids', () => {
+  const t = { epaisseur: '10', type: 'noir', format: '1500x3000', nb: 2 };
+  assert.deepStrictEqual(['10', '1,5 mm', '0', 'abc', '900'].map(A.lireEpaisseur), [10, 1.5, 0, 0, 0]);
+  assert.strictEqual(A.faute(t, 'tole'), null);
+  assert.deepStrictEqual([{ epaisseur: '' }, { type: '' }, { format: '1500' }, { nb: 0 }].map(x => A.faute({ ...t, ...x }, 'tole').champ), ['epaisseur', 'type', 'format', 'nb']);
+  assert.strictEqual(A.poidsTole(10, [1500, 3000]), 353.3);
+  assert.deepStrictEqual(A.total([t, { ...t, type: '' }], 'tole'), { nb: 2, mesure: 9, kg: 706.6 });
 });
