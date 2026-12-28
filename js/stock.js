@@ -846,7 +846,7 @@ const Stock = (() => {
       + _famillesAccueil(type).map(([cle, nom]) => puce('famille', cle, nom, familles.has(cle))).join('');
     z.scrollLeft = x;
     const ajout = document.getElementById('stock-ajouter');
-    ajout.setAttribute('aria-label', { profil: 'Ajouter un profilé', tole: 'Ajouter une tôle', consommable: 'Enregistrer une commande de consommables' }[type]);
+    ajout.setAttribute('aria-label', { profil: 'Ajouter un profilé', tole: 'Ajouter une tôle', consommable: 'Ajouter des consommables' }[type]);
   }
 
   /** Remplace le texte et la famille cherchés, puis réaffiche la liste. */
@@ -3949,7 +3949,9 @@ ${sections}
       typesTole: () => Object.entries(_LABEL_TYPE_TOLE),
       prochainsIds: (sorte, nb) => CalculsStock.prochainsIds(sorte === 'tole' ? 'T' : 'P', _data.barres.map(b => b.id), nb),
       aValider: () => _statutNouvelAjout(Auth.getSession()).statut === 'en_attente',
-      enregistrer: _enregistrerAjout,
+      consommables: _consoArticles, aujourdhui: () => CalculsStock.dateLocale(),
+      monterCategorie: el => { el.innerHTML = `<option value="">Choisir</option>${_htmlOptionsCategories()}`; }, champCategorie: _majChampCategorie, lireCategorie: _lireCategorie,
+      enregistrer: (sorte, lignes, infos) => (sorte === 'conso' ? _enregistrerAjoutConso(lignes, infos) : _enregistrerAjout(sorte, lignes, infos)),
     });
   }
 
@@ -7133,7 +7135,7 @@ ${sections}
   /** Catégories de départ, puis celles créées à l'ajout d'une référence. */
   function _categoriesConso() {
     const base = ['Plasma', 'Finitions', 'Soudure'];
-    const autres = new Set([..._consommables, ..._ccoPending].map(c => c.categorie).filter(c => c && !base.includes(c)));
+    const autres = new Set(_consommables.map(c => c.categorie).filter(c => c && !base.includes(c)));
     return [...base, ...[...autres].sort((a, b) => a.localeCompare(b, 'fr'))];
   }
 
@@ -7163,230 +7165,32 @@ ${sections}
   }
 
 
-  // Nouvelles références saisies dans la commande en cours (pas encore en base) —
-  // proposées dans la liste de choix des autres lignes le temps de la saisie.
-  let _ccoPending = [];
-  let _ccoPendingSeq = 0;
-
   /** Libellé "Référence — Description" (ou juste la description si pas de référence). */
   function _consoLabelRefDesc(c) {
     return c.reference ? `${c.reference} — ${c.description}` : c.description;
   }
 
-  function _optionsConsommablesTriees() {
-    return [..._consommables].sort((a, b) => (a.description || '').localeCompare(b.description || '', 'fr'));
-  }
+  const _consoArticles = () => _consommables.map(c => ({ id: c.id, nom: c.description, reference: c.reference || '', categorie: c.categorie, qte: c.qte ?? 0, seuil: c.seuil_alerte || 0 }));
 
-  function _htmlOptionsConsommables(selectionId = '', categorie = '') {
-    const existants = _optionsConsommablesTriees()
-      .filter(c => !categorie || c.categorie === categorie)
-      .map(c => `<option value="${_e(c.id)}"${c.id === selectionId ? ' selected' : ''}>${_e(_consoLabelRefDesc(c))}</option>`)
-      .join('');
-    const pendantes = _ccoPending
-      .filter(p => !categorie || p.categorie === categorie)
-      .map(p => `<option value="${_e(p.id)}"${p.id === selectionId ? ' selected' : ''}>🆕 ${_e(_consoLabelRefDesc(p))}</option>`)
-      .join('');
-    return '<option value="">— Choisir —</option>' + existants
-      + (pendantes ? `<optgroup label="Nouvelles (cette commande)">${pendantes}</optgroup>` : '');
-  }
-
-  /** Rafraîchit tous les select "référence existante" de la commande (nouvelles refs en attente incluses). */
-  function _ccoRafraichirSelects() {
-    document.querySelectorAll('#cco-lignes-tbody select.cco-select').forEach(sel => {
-      const categorie = sel.closest('.cco-cell-ref')?.querySelector('.cco-categorie')?.value || '';
-      sel.innerHTML = _htmlOptionsConsommables(sel.value, categorie);
-    });
-  }
-
-  /** Crée/actualise l'entrée "en attente" associée à une ligne en mode nouvelle référence. */
-  function _ccoMajPending(tr) {
-    const categorie   = _lireCategorie(tr.querySelector('.cco-nouv-categorie'));
-    const reference   = tr.querySelector('.cco-nouv-reference')?.value.trim() || '';
-    const description = tr.querySelector('.cco-nouv-description')?.value.trim() || '';
-
-    if (!description) {
-      if (tr.dataset.pendingId) {
-        _ccoPending = _ccoPending.filter(p => p.id !== tr.dataset.pendingId);
-        delete tr.dataset.pendingId;
-        _ccoRafraichirSelects();
-      }
-      return;
-    }
-
-    let entry = tr.dataset.pendingId ? _ccoPending.find(p => p.id === tr.dataset.pendingId) : null;
-    if (!entry) {
-      entry = { id: `pending:${_ccoPendingSeq++}`, categorie, reference, description };
-      _ccoPending.push(entry);
-      tr.dataset.pendingId = entry.id;
-    } else {
-      entry.categorie = categorie;
-      entry.reference = reference;
-      entry.description = description;
-    }
-    _ccoRafraichirSelects();
-  }
-
-  /** Cellule "Référence" d'une ligne de commande — mode existant (catégorie puis référence) ou nouvelle réf. (mini-form). */
-  function _htmlCelluleRefCommande(mode = 'existant') {
-    if (mode === 'nouveau') {
-      return `<div class="cco-cell cco-cell-ref" data-mode="nouveau">
-        <label class="cco-mobile-label">Référence</label>
-        <div style="display:flex;flex-direction:column;gap:4px">
-          <div class="cco-nouv-ligne1">
-            <select class="cco-nouv-categorie">
-              ${_htmlOptionsCategories()}
-            </select>
-            <input type="text" class="cco-nouv-reference" placeholder="Référence">
-          </div>
-          <input type="text" class="cco-nouv-description" placeholder="Description *">
-          <button type="button" class="cco-btn-toggle-mode" data-mode-cible="existant">↩ Référence existante</button>
-        </div>
-      </div>`;
-    }
-    return `<div class="cco-cell cco-cell-ref" data-mode="existant">
-      <label class="cco-mobile-label">Référence</label>
-      <select class="cco-categorie">
-        <option value="">— Type de produit —</option>
-        ${_categoriesConso().map(c => `<option value="${_e(c)}">${_e(c)}</option>`).join('')}
-      </select>
-      <select class="cco-select">${_htmlOptionsConsommables()}</select>
-      <button type="button" class="cco-btn-toggle-mode" data-mode-cible="nouveau">+ Nouvelle référence</button>
-    </div>`;
-  }
-
-  function _ajouterLigneCommandeConso() {
-    const conteneur = document.getElementById('cco-lignes-tbody');
-    if (!conteneur) return;
-    const ligne = document.createElement('div');
-    ligne.className = 'cco-ligne';
-    ligne.innerHTML = `
-      ${_htmlCelluleRefCommande('existant')}
-      <div class="cco-cell cco-cell-qte">
-        <label class="cco-mobile-label">Qté</label>
-        <input type="number" class="cco-qte" min="1" step="1" value="1">
-      </div>
-      <div class="cco-cell cco-cell-prix">
-        <label class="cco-mobile-label">Prix unit. (€)</label>
-        <input type="number" class="cco-prix" min="0" step="0.01" placeholder="ex: 12.50">
-      </div>
-      <div class="cco-cell cco-cell-suppr">
-        <button type="button" class="cco-btn-suppr" title="Retirer cette ligne">🗑</button>
-      </div>`;
-    conteneur.appendChild(ligne);
-  }
-
-  /** Bascule une ligne entre "référence existante" et "nouvelle référence". */
-  function _basculerModeLigneCommande(ligne, mode) {
-    const cell = ligne.querySelector('.cco-cell-ref[data-mode]');
-    if (!cell) return;
-    if (cell.dataset.mode === 'nouveau' && mode === 'existant' && ligne.dataset.pendingId) {
-      _ccoPending = _ccoPending.filter(p => p.id !== ligne.dataset.pendingId);
-      delete ligne.dataset.pendingId;
-    }
-    cell.outerHTML = _htmlCelluleRefCommande(mode);
-    _ccoRafraichirSelects();
-  }
-
-  function _ouvrirModaleCommande() {
-    const tbody = document.getElementById('cco-lignes-tbody');
-    if (!tbody) return;
-    tbody.innerHTML = '';
-    _ccoPending = [];
-    _ccoPendingSeq = 0;
-    _ajouterLigneCommandeConso();
-    document.getElementById('cco-date').value = CalculsStock.dateLocale();
-    document.getElementById('cco-fournisseur').value = '';
-    document.getElementById('cco-ref-commande').value = '';
-    document.getElementById('cco-erreur').classList.remove('visible');
-    document.getElementById('m-conso-commande').classList.add('open');
-  }
-
-  async function _enregistrerCommande() {
-    const erEl = document.getElementById('cco-erreur');
-    erEl.classList.remove('visible');
-
-    const date = document.getElementById('cco-date').value || CalculsStock.dateLocale();
-    const fournisseur  = document.getElementById('cco-fournisseur').value.trim();
-    const refCommande  = document.getElementById('cco-ref-commande').value.trim();
-    const commentaire  = [fournisseur, refCommande].filter(Boolean).join(' — ') || null;
-
-    const lignes = [...document.querySelectorAll('#cco-lignes-tbody .cco-ligne')].map(tr => {
-      const cell = tr.querySelector('.cco-cell-ref[data-mode]');
-      const base = {
-        qte:  parseInt(tr.querySelector('.cco-qte').value, 10),
-        prix: parseFloat(tr.querySelector('.cco-prix').value),
-      };
-      if (cell?.dataset.mode === 'nouveau') {
-        return {
-          ...base, nouveau: true, pendingId: tr.dataset.pendingId || null,
-          categorie:   _lireCategorie(tr.querySelector('.cco-nouv-categorie')),
-          reference:   tr.querySelector('.cco-nouv-reference')?.value.trim() || null,
-          description: tr.querySelector('.cco-nouv-description')?.value.trim() || '',
-        };
-      }
-      const selVal = tr.querySelector('.cco-select')?.value || '';
-      // Une "nouvelle référence" saisie sur une autre ligne peut être choisie ici
-      // depuis la liste — elle sera créée une seule fois puis réutilisée.
-      const pendante = selVal.startsWith('pending:') ? _ccoPending.find(p => p.id === selVal) : null;
-      if (pendante) {
-        return {
-          ...base, nouveau: true, pendingId: pendante.id,
-          categorie: pendante.categorie, reference: pendante.reference, description: pendante.description,
-        };
-      }
-      return { ...base, nouveau: false, id: selVal };
-    });
-
-    if (!lignes.length) { erEl.textContent = 'Ajoutez au moins une ligne.'; erEl.classList.add('visible'); return; }
-    if (lignes.some(l => l.nouveau ? !l.description : !l.id)) {
-      erEl.textContent = 'Sélectionnez une référence (ou renseignez la description de la nouvelle) pour chaque ligne.';
-      erEl.classList.add('visible'); return;
-    }
-    if (lignes.some(l => l.nouveau && !l.categorie)) { erEl.textContent = 'Donnez un nom à la nouvelle catégorie.'; erEl.classList.add('visible'); return; }
-    if (lignes.some(l => !l.qte || l.qte <= 0)) { erEl.textContent = 'Quantité invalide sur une des lignes.'; erEl.classList.add('visible'); return; }
-    if (lignes.some(l => isNaN(l.prix) || l.prix < 0)) { erEl.textContent = 'Prix unitaire invalide sur une des lignes.'; erEl.classList.add('visible'); return; }
-
-    try {
-      const mouvements = [];
-      const pendingCreated = {}; // pendingId -> id réel déjà créé (une même nouvelle réf. peut apparaître sur plusieurs lignes)
-      for (const l of lignes) {
-        let id = l.id;
-        let c;
-        if (l.nouveau) {
-          if (l.pendingId && pendingCreated[l.pendingId]) {
-            id = pendingCreated[l.pendingId];
-            c = _consommables.find(x => x.id === id);
-          } else {
-            // Déjà créée par une tentative précédente interrompue ?
-            c = _consommables.find(x => !x.qte && x.categorie === l.categorie
-              && (x.reference || null) === l.reference && x.description === l.description);
-            if (!c) {
-              c = await window.SB.inserer('consommables', {
-                categorie: l.categorie, reference: l.reference, description: l.description,
-                qte: 0, seuil_alerte: 0,
-              });
-              _consommables.push(c);
-            }
-            id = c.id;
-            if (l.pendingId) pendingCreated[l.pendingId] = id;
-          }
-        } else {
-          c = _consommables.find(x => x.id === id);
-          if (!c) continue;
+  /** Un achat par ligne ; un nouvel article est créé une seule fois, même s'il sert à plusieurs lignes. */
+  async function _enregistrerAjoutConso(lignes, { fournisseur, bl, date }) {
+    const ids = new Map(), mouvements = [];
+    for (const { article: a, nb, prix, commentaire } of lignes) {
+      if (!ids.has(a)) {
+        // Déjà créé par une tentative précédente interrompue ?
+        let c = a.nouveau ? _consommables.find(x => !x.qte && x.categorie === a.categorie && (x.reference || '') === a.reference && x.description === a.nom) : { id: a.id };
+        if (!c) {
+          c = await window.SB.inserer('consommables', { categorie: a.categorie, reference: a.reference || null, description: a.nom, qte: 0, seuil_alerte: a.seuil });
+          _consommables.push(c);
         }
-        mouvements.push({
-          consommable_id: id, type: 'achat', quantite: l.qte, prix_unitaire: l.prix,
-          date_mouvement: date, commentaire,
-        });
+        ids.set(a, c.id);
       }
-      await _mouvementerConsommables(mouvements);
-      document.getElementById('m-conso-commande').classList.remove('open');
-      _rendreConsommables();
-      _notif(`Commande enregistrée — ${lignes.length} référence(s)`, 'ok');
-    } catch (e) {
-      erEl.textContent = 'Erreur : ' + e.message;
-      erEl.classList.add('visible');
+      mouvements.push({ consommable_id: ids.get(a), type: 'achat', quantite: nb, prix_unitaire: prix, date_mouvement: date, commentaire: [fournisseur, bl, commentaire].filter(Boolean).join(' — ') || null });
     }
+    await _mouvementerConsommables(mouvements);
+    _rendreConsommables();
+    const nb = lignes.reduce((n, l) => n + l.nb, 0);
+    _notif(`${nb} article${nb > 1 ? 's ajoutés' : ' ajouté'} au stock`, 'ok');
   }
 
   function _ouvrirModaleConsommation(id) {
@@ -7578,28 +7382,9 @@ ${sections}
   }
 
   function _attacherEvenementsConsommables() {
-    document.getElementById('btn-commande-consommables')?.addEventListener('click', _ouvrirModaleCommande);
+    document.getElementById('btn-commande-consommables')?.addEventListener('click', () => AjoutStock.ouvrir('conso'));
     document.getElementById('btn-imprimer-consommables')?.addEventListener('click', _imprimerConsommables);
     document.getElementById('btn-exporter-consommables')?.addEventListener('click', _exporterConsommablesCSV);
-
-    document.getElementById('cco-btn-ajouter-ligne')?.addEventListener('click', _ajouterLigneCommandeConso);
-    document.getElementById('cco-lignes-tbody')?.addEventListener('click', e => {
-      const btnSuppr = e.target.closest('.cco-btn-suppr');
-      if (btnSuppr) { btnSuppr.closest('.cco-ligne')?.remove(); return; }
-      const btnMode = e.target.closest('.cco-btn-toggle-mode');
-      if (btnMode) _basculerModeLigneCommande(btnMode.closest('.cco-ligne'), btnMode.dataset.modeCible);
-    });
-    document.getElementById('cco-lignes-tbody')?.addEventListener('input', e => {
-      if (!e.target.matches('.cco-nouv-reference, .cco-nouv-description, .cco-nouv-categorie, .conso-cat-nouvelle')) return;
-      _ccoMajPending(e.target.closest('.cco-ligne'));
-    });
-    document.getElementById('cco-lignes-tbody')?.addEventListener('change', e => {
-      if (e.target.matches('.cco-nouv-categorie')) { _majChampCategorie(e.target); _ccoMajPending(e.target.closest('.cco-ligne')); return; }
-      if (e.target.matches('.cco-categorie')) {
-        const sel = e.target.closest('.cco-cell-ref')?.querySelector('.cco-select');
-        if (sel) sel.innerHTML = _htmlOptionsConsommables('', e.target.value);
-      }
-    });
 
     _brancherAutocompleteConso('conso-description', 'conso-suggest-description', 'description');
     _brancherAutocompleteConso('conso-reference', 'conso-suggest-reference', 'reference', valeur => {
@@ -7610,7 +7395,6 @@ ${sections}
     });
 
     document.querySelector('#m-consommable .btn-soumettre-conso')?.addEventListener('click', _enregistrerConsommable);
-    document.querySelector('#m-conso-commande .btn-soumettre-commande')?.addEventListener('click', _enregistrerCommande);
     document.querySelector('#m-conso-consommation .btn-soumettre-consommation')?.addEventListener('click', _enregistrerConsommation);
 
     document.querySelector('.conso-filtre-cat')?.addEventListener('click', e => {
