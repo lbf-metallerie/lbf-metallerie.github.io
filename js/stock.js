@@ -249,6 +249,7 @@ const Stock = (() => {
   let _demandCompteur = 0;      // compteur max des IDs DEM-XXXX connus (Supabase + localStorage)
   let _planImg   = null;        // image plan (base64), chargée au démarrage depuis Supabase
   let _planPos   = {};          // positions racks sur le plan {rackId:{x,y}}, chargées au démarrage
+  let _filtreAjouts = null;      // { onglet, ids } — « Voir dans le stock » après un ajout
   let _filtreZone = null;        // { nom, allee } — zone ouverte par QR code
   const _filtresP = { type: new Set(), desig: new Set(), chantier: new Set(), lieu: new Set(), dispo: new Set(), classe: new Set(), origine: new Set(), fournisseur: new Set() };
   const _filtresT = { type: new Set(), classe: new Set(), epaisseur: new Set(), chantier: new Set(), lieu: new Set(), dispo: new Set() };
@@ -582,6 +583,7 @@ const Stock = (() => {
       source = _data.barres.filter(b => {
         if (b.statut === 'archivee') return false;
         if (!voirRefus && b.statut === 'refuse') return false;
+        if (_filtreAjouts && !_filtreAjouts.ids.has(b.id)) return false;
         if (_filtreZone && !CalculsStock.dansZone(b.lieu_stockage, _filtreZone.nom, _filtreZone.allee)) return false;
         return _onglet === 'profils' ? b.categorie === 'profil' : b.categorie === 'tole';
       });
@@ -851,6 +853,7 @@ const Stock = (() => {
 
   /** Remplace le texte et la famille cherchés, puis réaffiche la liste. */
   function _chercherStock(texte) {
+    _filtreAjouts = null;
     const champ = _champTexte();
     if (_onglet === 'consommables') { _consoFiltreCat = ''; _consoRecherche = texte; }
     else if (_onglet === 'profils') { _filtresP.type.clear(); _filtresP.desig.clear(); }
@@ -982,7 +985,7 @@ const Stock = (() => {
     liste.forEach(b => { const g = _nomGroupe(b); if (!groupes.has(g)) groupes.set(g, []); groupes.get(g).push(b); });
     return [...groupes].sort(([, a], [, b]) => pareil(a[0], b[0])).map(([g, l]) => {
       const [nb, total] = _totaux(l), pris = l.filter(b => _statutAffiche(b) !== 'disponible').length, tailles = l.map(_taille), o = ouvert(g);
-      const plage = l.length > 1 && l[0].categorie === 'profil' ? `de ${_fr(Math.min(...tailles), 2)} à ${_fr(Math.max(...tailles), 2)} m` : '';
+      const plage = l[0].categorie === 'profil' && Math.min(...tailles) < Math.max(...tailles) ? `de ${_fr(Math.min(...tailles), 2)} à ${_fr(Math.max(...tailles), 2)} m` : '';
       return `<tr class="tr-groupe"><td colspan="${nbCols}"><button type="button" data-groupe="${_e(g)}" aria-expanded="${o}"><strong>${_e(g)}</strong><b>${nb}</b><span>${total}</span><span>${_fmtKg(l.reduce((s, b) => s + _kgElement(b), 0))}</span><small>${bas(l[0]) ? '<mark>sous le seuil</mark>' : ''}${[plage, pris ? `${pris} non libre${pris > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</small></button></td></tr>${o ? l.map((b, i) => ligne(b, i % 2)).join('') : ''}`;
     }).join('');
   }
@@ -996,7 +999,7 @@ const Stock = (() => {
       liste.sort(([a], [b]) => a.localeCompare(b, 'fr', { numeric: true }));
       if (!_filtreZone) liste.forEach(([, l]) => l.sort((a, b) => (b.longueur_m || b.quantite || 0) - (a.longueur_m || a.quantite || 0)));
     }
-    const deplies = liste.length === 1 || !!_texteStock() || !!_filtreZone;
+    const deplies = liste.length === 1 || !!_texteStock() || !!_filtreZone || !!_filtreAjouts;
     const ouvert = _ouvertures(deplies), tous = liste.every(([g]) => ouvert(g));
     return `<div class="fiches">
       <p class="fiches-total"><span>${_totaux(data).join(' · ')}${_derniereMaj()}</span>${liste.length > 1 ? `<button type="button" data-groupes="${tous ? 'replier' : 'deplier'}">${tous ? 'Tout replier' : 'Tout déplier'}</button>` : ''}</p>
@@ -1113,9 +1116,23 @@ const Stock = (() => {
     return n;
   }
 
+  /** N'affiche que ce qui vient d'être ajouté, sans les filtres en cours. */
+  function _voirAjouts(onglet, ids) {
+    _basculerOnglet(onglet);
+    _resetFiltres(onglet);
+    _filtreAjouts = { onglet, ids: new Set(ids) };
+    _rafraichirStock();
+  }
+
   function _majBandeauZone() {
     const z = document.getElementById('bandeau-zone');
     if (!z) return;
+    if (_filtreAjouts) {
+      const n = _filtreAjouts.ids.size;
+      z.hidden = false;
+      z.innerHTML = `<strong>${n > 1 ? `Vos ${n} derniers ajouts` : 'Votre dernier ajout'}</strong><button data-zone-fermer>✕ Tout le stock</button>`;
+      return;
+    }
     z.hidden = !_filtreZone || !['profils', 'toles'].includes(_onglet);
     if (z.hidden) return;
     const n = _contenuZone();
@@ -2726,6 +2743,7 @@ ${sections}
     _onglet = onglet;
     _tri    = { col: null, ordre: 'asc' };
 
+    _filtreAjouts = null;
     if (!['profils', 'toles'].includes(onglet)) _filtreZone = null;
 
     document.querySelectorAll('#section-stock .sous-onglet').forEach(b => {
@@ -2803,6 +2821,7 @@ ${sections}
   }
 
   function _resetFiltres(onglet) {
+    _filtreAjouts = null;
     if (onglet === 'profils') {
       Object.values(_filtresP).forEach(s => s.clear());
       const el = document.getElementById('p-recherche');
@@ -3607,9 +3626,10 @@ ${sections}
       if (onglet) return _basculerOnglet(onglet);
       if (e.target.closest('[data-zone-inventaire]')) return _ouvrirInventaire({ rack: _racks.find(r => r.nom === _filtreZone.nom)?.id, allee: _filtreZone.allee });
       if (!e.target.closest('[data-zone-fermer]')) return;
+      _filtreAjouts = null;
       _filtreZone = null;
       window.history.replaceState(null, '', window.location.pathname);
-      _filtrer();
+      _rafraichirStock();
     });
     document.getElementById('btn-sel-sortir')?.addEventListener('click', () => { if (Sortir.ajouter([..._selectionIds])) _basculerOnglet('sortir'); });
     document.getElementById('btn-sorties-toles')?.addEventListener('click', () => _basculerOnglet('sortir'));
@@ -3989,15 +4009,14 @@ ${sections}
     _majAlerteSeuil();
 
     let rang = 0;
-    const nb = lignes.reduce((n, l) => n + l.nb, 0), s = nb > 1 ? 's' : '', lieux = [...new Set(lignes.map(l => l.lieu))], chantiers = [...new Set(lignes.map(l => l.chantier).filter(Boolean))];
-    const filtre = !tole && reserver && chantiers.length === 1 && lignes.every(l => l.chantier) ? ['chantier', chantiers[0]] : lieux.length === 1 && lieux[0] ? ['lieu', lieux[0]] : [];
+    const nb = lignes.reduce((n, l) => n + l.nb, 0), s = nb > 1 ? 's' : '', chantiers = [...new Set(lignes.map(l => l.chantier).filter(Boolean))];
     _afficherResumeReception(lignes.map(l => ({ nom: tole ? `${_fr(l.epaisseur, 2)} mm ${_LABEL_TYPE_TOLE[l.type] || l.type}` : _libelleElement({ categorie: 'profil', section_type: l.type, designation: l.designation }),
       taille: tole ? `${l.format.join(' × ')}${l.chute ? ' (chute)' : ''}` : `${_fr(l.longueur, 3)} m`, nuance: l.nuance, lieu: l.lieu, qte: l.nb,
       ids: crees.slice(rang, rang += tole ? 1 : l.nb).map(b => b.id) })), {
       titre: `${nb} ${tole ? 'tôle' : 'barre'}${s} ajoutée${s}`,
       enteteParts: [[reserver ? 'Réservé à' : 'Chantier d\'origine', chantiers.map(_labelChantier).join(', ')], ['Fournisseur', fournisseur], ['BL', bl]]
         .filter(([, v]) => v).map(([nom, v]) => `${nom} : <strong>${_e(v)}</strong>`),
-      onglet: tole ? 'toles' : 'profils', filtreChamp: filtre[0], filtreValeur: filtre[1],
+      voir: () => _voirAjouts(tole ? 'toles' : 'profils', crees.map(b => b.id)),
     });
   }
 
@@ -4006,10 +4025,10 @@ ${sections}
    * ou ajout direct en inventaire). Permet à l'opérateur de noter les IDs et
    * de filtrer directement dans le stock.
    * @param {Array} resumeLignes — [{ nom, taille, nuance, lieu, qte, ids }]
-   * @param {Object} opts — { titre, enteteParts: [string], filtreChamp: 'chantier'|'lieu', filtreValeur }
+   * @param {Object} opts — { titre, enteteParts: [string], voir: function }
    */
   function _afficherResumeReception(resumeLignes, opts = {}) {
-    const { titre, enteteParts, onglet, filtreChamp, filtreValeur } = opts, filtres = onglet === 'toles' ? _filtresT : _filtresP;
+    const { titre, enteteParts, voir } = opts;
     const m = document.getElementById('m-reception-resume');
     if (!m) return;
 
@@ -4026,21 +4045,7 @@ ${sections}
     tbody.innerHTML = resumeLignes.map(l => `<tr><td><strong>${_e(l.nom)}</strong></td><td>${_e(l.taille)}</td><td>${_e(l.nuance) || '—'}</td><td>${_e(l.lieu) || 'Sans rangement'}</td>
       <td style="text-align:center">${l.qte}</td><td class="td-ids-resume">${l.ids.map(id => `<span class="chip-id">${_e(id)}</span>`).join(' ')}</td></tr>`).join('');
 
-    // Bouton "Voir dans le stock"
-    const btnFiltrer = m.querySelector('#btn-resume-filtrer');
-    if (btnFiltrer) {
-      if (filtreChamp && filtreValeur) {
-        btnFiltrer.style.display = '';
-        btnFiltrer.onclick = () => {
-          _fermerModale('m-reception-resume');
-          _basculerOnglet(onglet);
-          filtres[filtreChamp].clear(); filtres[filtreChamp].add(filtreValeur);
-          _filtrer();
-        };
-      } else {
-        btnFiltrer.style.display = 'none';
-      }
-    }
+    m.querySelector('#btn-resume-filtrer').onclick = () => { _fermerModale('m-reception-resume'); voir(); };
 
     _ouvrirModale('m-reception-resume');
   }
@@ -6879,7 +6884,8 @@ ${sections}
     if (_consoFiltreCat && !_consommables.some(c => c.categorie === _consoFiltreCat)) _consoFiltreCat = '';
     document.querySelector('.conso-filtre-cat').innerHTML = ['', ..._categoriesConso()].map(c =>
       `<button class="conso-cat-btn${c === _consoFiltreCat ? ' actif' : ''}" data-conso-cat="${_e(c)}">${_e(c || 'Tous')}</button>`).join('');
-    const lignes = _consommablesFiltresTries();
+    _majBandeauZone();
+    const lignes = _consommablesFiltresTries().filter(c => !_filtreAjouts || _filtreAjouts.ids.has(c.id));
     _majBarreTel();
     if (_telephone.matches) {
       wrap.innerHTML = `<div class="fiches"><p class="fiches-total"><span>${lignes.length} référence${lignes.length > 1 ? 's' : ''}${_derniereMaj()}</span></p>${lignes.map(c => {
@@ -7188,9 +7194,10 @@ ${sections}
       mouvements.push({ consommable_id: ids.get(a), type: 'achat', quantite: nb, prix_unitaire: prix, date_mouvement: date, commentaire: [fournisseur, bl, commentaire].filter(Boolean).join(' — ') || null });
     }
     await _mouvementerConsommables(mouvements);
+    _resetFiltres('consommables');   // un filtre en cours cacherait les articles ajoutés
     _rendreConsommables();
     const nb = lignes.reduce((n, l) => n + l.nb, 0);
-    _notif(`${nb} article${nb > 1 ? 's ajoutés' : ' ajouté'} au stock`, 'ok');
+    _notif(`${nb} article${nb > 1 ? 's ajoutés' : ' ajouté'} au stock`, 'ok', { label: 'Voir', action: () => _voirAjouts('consommables', ids.values()) });
   }
 
   function _ouvrirModaleConsommation(id) {
