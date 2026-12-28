@@ -82,7 +82,7 @@ const Stock = (() => {
     { key: 'designation', label: 'Désignation',     tri: 'designation', defaut: true  },
     { key: 'longueur',    label: 'Longueur (m)',    tri: 'longueur',    defaut: true  },
     { key: 'poids',       label: 'Poids (kg)',      tri: 'poids',       defaut: true  },
-    { key: 'classe',      label: 'Classe',          tri: null,          defaut: true  },
+    { key: 'classe',      label: 'Nuance',          tri: null,          defaut: true  },
     { key: 'dispo',       label: 'Statut',          tri: 'dispo',       defaut: true  },
     { key: 'date',        label: 'Dernière modif.', tri: 'date',        defaut: true  },
     { key: 'chantier',    label: 'Chantier',        tri: 'chantier',    defaut: true  },
@@ -95,7 +95,7 @@ const Stock = (() => {
   ];
 
   /** Colonnes visibles en mode "Essentiel" */
-  const COLS_ESSENTIELLES = new Set(['id','type','designation','longueur','dispo','chantier','lieu']);
+  const COLS_ESSENTIELLES = new Set(['id','type','designation','longueur','poids','classe','dispo','chantier','lieu']);
 
   /** Colonnes éditables inline dans le tableau profilés */
   const COLS_EDITABLES_PROFIL = new Set(['longueur', 'lieu', 'dispo', 'chantier', 'commentaire']);
@@ -107,7 +107,7 @@ const Stock = (() => {
   const COLS_TOLES = [
     { key: 'id',         label: 'ID',             tri: 'id',         defaut: true  },
     { key: 'type',       label: 'Type',           tri: 'type',       defaut: true  },
-    { key: 'classe',     label: 'Classe acier',   tri: null,         defaut: false },
+    { key: 'classe',     label: 'Nuance',         tri: null,         defaut: false },
     { key: 'epaisseur',  label: 'Épaisseur (mm)', tri: 'epaisseur',  defaut: true  },
     { key: 'dimensions', label: 'Dimensions',     tri: 'dimensions', defaut: true  },
     { key: 'surf_unit',  label: 'Surface unit.',  tri: 'surf_unit',  defaut: true  },
@@ -122,7 +122,7 @@ const Stock = (() => {
     { key: 'commentaire',label: 'Commentaire',    tri: null,         defaut: false },
   ];
 
-  const COLS_ESSENTIELLES_TOLES = new Set(['id','type','epaisseur','dimensions','surf_unit','quantite','surf_tot','lieu','chantier','dispo']);
+  const COLS_ESSENTIELLES_TOLES = new Set(['id','type','epaisseur','classe','dimensions','quantite','surf_tot','poids','lieu','chantier','dispo']);
 
   const CLE_VUE_TOLES  = 'lbf-stock-vue-toles';
   const CLE_COLS_TOLES = 'lbf-stock-cols-toles';
@@ -318,79 +318,44 @@ const Stock = (() => {
     Auth.afficherInfosSession('#header-user', '#header-badge');
     Auth.appliquerDroitsDOM();
     _restreindreVisiteurAnonyme();
-    await _chargerSeuils();
 
     try {
-      // Chargement stock depuis Supabase
-      const [profils, toles] = await Promise.all(['stock', 'stock_toles'].map(t =>
-        window.SB.lire(t, _estVisiteurAnonyme ? { colonnes: COLONNES_VISITEUR[t] } : {})));
+      // Tout est demandé en même temps ; seul le stock est indispensable
+      const lire = (t, options, defaut = []) => window.SB.lire(t, options).catch(e => { console.warn(`[Stock] ${t} :`, e); return defaut; });
+      const [profils, toles, sectionsJson, sections, demandes, racks, chantiers, fournisseurs, consommables, mouvements, debits] = await Promise.all([
+        ...['stock', 'stock_toles'].map(t => window.SB.lire(t, _estVisiteurAnonyme ? { colonnes: COLONNES_VISITEUR[t] } : {})),
+        fetch('../data/sections.json').then(r => r.ok ? r.json() : null).catch(() => null),
+        lire('sections', { order: 'sort_order' }, null),
+        lire('demandes'),
+        lire('racks', { order: 'created_at' }),
+        lire('chantiers', { order: 'nom' }, null),
+        lire('fournisseurs', { order: 'nom' }),
+        lire('consommables', { order: 'description' }),
+        lire('consommables_mouvements', { order: 'date_mouvement' }),
+        Auth.hasRight('can_edit') ? lire('debits', { colonnes: 'id,nom,chantier,etat,reserve_le,rappel_le,reservations' }) : [],
+        _chargerSeuils(),
+      ]);
+      const compteur = lignes => Math.max(0, ...lignes.map(x => parseInt((x.id || '').replace(/[^0-9]/g, ''), 10)).filter(n => !isNaN(n)));
       const barres = [...profils, ...toles];
+      _data = { barres, compteur: compteur(barres) };
 
-      // Calculer le compteur depuis les IDs existants
-      const nums = barres.map(b => parseInt((b.id||'').replace(/[^0-9]/g,''),10)).filter(n=>!isNaN(n));
-      const compteur = nums.length ? Math.max(...nums) : 0;
-      _data = { barres, compteur };
+      // Sections : la base complétée par sections.json
+      if (sections) {
+        _sections = _sectionsFromRows(sections);
+        sectionsJson?.standard.forEach(fam => { if (!_sections.standard.find(f => f.famille === fam.famille)) _sections.standard.push(fam); });
+      } else _sections = sectionsJson || { standard: [], custom: [] };
 
-      // Charger les sections — sections.json toujours en base, Supabase complète
-      let sectionsJson = null;
-      try {
-        const repSec = await fetch('../data/sections.json');
-        if (repSec.ok) sectionsJson = await repSec.json();
-      } catch(e2) { /* ignoré */ }
-
-      try {
-        const rows = await window.SB.lire('sections', { order: 'sort_order' });
-        _sections = _sectionsFromRows(rows);
-        // Ajouter les familles absentes de Supabase depuis sections.json
-        if (sectionsJson) {
-          sectionsJson.standard.forEach(famJson => {
-            if (!_sections.standard.find(f => f.famille === famJson.famille)) {
-              _sections.standard.push(famJson);
-            }
-          });
-        }
-      } catch(e) {
-        _sections = sectionsJson || { standard: [], custom: [] };
-      }
-
-      // Charger les demandes depuis Supabase (toutes, pour calculer le compteur max)
-      try {
-        const demandes = await window.SB.lire('demandes');
-        const nums = demandes.map(d => parseInt((d.id||'').replace(/[^0-9]/g,''), 10)).filter(n => !isNaN(n));
-        _demandCompteur = nums.length ? Math.max(...nums) : 0;
-        _demandesToutes = demandes;
-        _demandes = demandes.filter(d => d.statut === 'en_attente');
-      } catch(e) {
-        console.warn('[Stock] Demandes inaccessibles :', e);
-      }
-
-      // Charger les référentiels administrables
-      try {
-        const rows = await window.SB.lire('racks', { order: 'created_at' });
-        _racks = rows.filter(r => r.actif);
-        if (_racks.length) _lieux = _majLieux();
-      } catch(e) { /* garde LIEUX_DEFAUT */ }
-      try {
-        const rows = await window.SB.lire('chantiers', { order: 'nom' });
-        _rangerChantiers(rows);
-      } catch(e) {}
-      try {
-        const rows = await window.SB.lire('fournisseurs', { order: 'nom' });
-        _fournisseurs = rows.filter(f => f.actif);
-      } catch(e) {}
-      try {
-        _consommables = await window.SB.lire('consommables', { order: 'description' });
-      } catch(e) { _consommables = []; }
-      try {
-        _consoMouvements = await window.SB.lire('consommables_mouvements', { order: 'date_mouvement' });
-      } catch(e) { _consoMouvements = []; }
-
-      try {
-        _debits = Auth.hasRight('can_edit') ? await window.SB.lire('debits', { colonnes: 'id,nom,chantier,etat,reserve_le,rappel_le,reservations' }) : [];
-      } catch(e) { _debits = []; }
-
-      // Charger les données du plan (positions + image) depuis Supabase
-      await _chargerDonnesPlan();
+      _demandCompteur = compteur(demandes);
+      _demandesToutes = demandes;
+      _demandes = demandes.filter(d => d.statut === 'en_attente');
+      _racks = racks.filter(r => r.actif);
+      if (_racks.length) _lieux = _majLieux();
+      if (chantiers) _rangerChantiers(chantiers);
+      _fournisseurs = fournisseurs.filter(f => f.actif);
+      _consommables = consommables;
+      _consoMouvements = mouvements;
+      _debits = debits;
+      _chargerDonnesPlan();   // image lourde : l'écran n'attend pas
 
     } catch (err) {
       _erreurChargement(err.message);
@@ -537,8 +502,10 @@ const Stock = (() => {
      VISIBILITÉ DES COLONNES
      ────────────────────────────────────────────────────────────── */
 
+  const _VUE_DEFAUT = window.innerWidth >= 1400 ? 'complet' : 'essentiel';
+
   function _getModeVue() {
-    try { return localStorage.getItem(CLE_VUE_PROFILS) || 'essentiel'; } catch(e) { return 'essentiel'; }
+    try { return localStorage.getItem(CLE_VUE_PROFILS) || _VUE_DEFAUT; } catch(e) { return 'essentiel'; }
   }
 
   function _setModeVue(mode) {
@@ -546,7 +513,7 @@ const Stock = (() => {
   }
 
   function _getModeVueToles() {
-    try { return localStorage.getItem(CLE_VUE_TOLES) || 'essentiel'; } catch(e) { return 'essentiel'; }
+    try { return localStorage.getItem(CLE_VUE_TOLES) || _VUE_DEFAUT; } catch(e) { return 'essentiel'; }
   }
   function _setModeVueToles(mode) {
     try { localStorage.setItem(CLE_VUE_TOLES, mode); } catch(e) {}
@@ -794,7 +761,7 @@ const Stock = (() => {
 
   // La section et l'épaisseur se choisissent déjà dans la recherche et les boutons rapides
   const _FILTRES_FICHES = {
-    profils: [['dispo', 'Statut'], ['lieu', 'Emplacement'], ['chantier', 'Chantier'], ['classe', 'Nuance']],
+    profils: [['dispo', 'Statut'], ['lieu', 'Emplacement'], ['chantier', 'Chantier'], ['classe', 'Nuance'], ['origine', 'Chantier d\'origine'], ['fournisseur', 'Fournisseur']],
     toles:   [['dispo', 'Statut'], ['type', 'Type'], ['lieu', 'Emplacement'], ['chantier', 'Chantier d\'origine'], ['classe', 'Nuance']],
   };
   const _TRIS_FICHES = {
@@ -990,6 +957,43 @@ const Stock = (() => {
         <span>${_e(b.lieu_stockage || 'Sans emplacement')}<small>${_e(details)}</small></span>${etat ? `<em>${_e(etat)}</em>` : ''}</button></div>`;
   }
 
+  function _ouvertures(deplies) {
+    if (deplies !== _groupesDeplies) { _groupesDeplies = deplies; _groupesBascules.clear(); }
+    return g => deplies !== _groupesBascules.has(g);
+  }
+
+  /* Ordinateur : tableau découpé par section, ou liste simple triable sur tout le stock. */
+  const CLE_GROUPES = 'lbf-stock-groupes';
+  let _parGroupe = true;
+  try { _parGroupe = localStorage.getItem(CLE_GROUPES) !== 'non'; } catch { /* stockage du navigateur indisponible */ }
+  const _COLS_GROUPE = { profil: ['type', 'designation'], tole: ['type', 'epaisseur'] };   // déjà dites par le titre du groupe
+  const _colonnes = (cols, vis, categorie) => cols.filter(c => vis[c.key] && !(_parGroupe && _COLS_GROUPE[categorie].includes(c.key)));
+  const _kgElement = b => (b.categorie === 'profil' ? _poidsEffectifProfil(b) : b.poids_total_kg) || 0;
+  const _fmtKg = v => `${Math.round(v).toLocaleString('fr-FR')} kg`;
+  const _taille = b => b.categorie === 'profil' ? b.longueur_m || 0 : _surfaceTole(b);
+
+  function _enteteTableau(data) {
+    const nb = _nbGroupes(data), ouvert = _ouvertures(true), tous = data.every(b => ouvert(_nomGroupe(b)));
+    return `<div class="tab-tete"><p>${data.length ? `<strong>${_totaux(data).join(' · ')} · ${_fmtKg(data.reduce((s, b) => s + _kgElement(b), 0))}</strong>` : ''}${_derniereMaj()}</p>
+      ${_parGroupe && nb > 1 ? `<button type="button" class="tab-lien" data-groupes="${tous ? 'replier' : 'deplier'}">${tous ? 'Tout replier' : 'Tout déplier'}</button>` : ''}
+      <div class="tab-mode" role="group" aria-label="Présentation"><button type="button" data-presentation="groupes" aria-pressed="${_parGroupe}">${_onglet === 'profils' ? 'Par section' : 'Par épaisseur'}</button><button type="button" data-presentation="liste" aria-pressed="${!_parGroupe}">Liste</button></div></div>`;
+  }
+  const _nbGroupes = data => new Set(data.map(_nomGroupe)).size;
+
+  /** Corps du tableau : une ligne de titre par groupe, puis ses éléments. */
+  function _corpsTableau(data, nbCols, ligne, bas = () => false) {
+    const pareil = (a, b) => _nomGroupe(a).localeCompare(_nomGroupe(b), 'fr', { numeric: true });
+    const liste = _tri.col || _filtreZone ? data : [...data].sort((a, b) => pareil(a, b) || _taille(b) - _taille(a));
+    if (!_parGroupe) return liste.map((b, i) => ligne(b, i % 2)).join('');
+    const groupes = new Map(), ouvert = _ouvertures(true);
+    liste.forEach(b => { const g = _nomGroupe(b); if (!groupes.has(g)) groupes.set(g, []); groupes.get(g).push(b); });
+    return [...groupes].sort(([, a], [, b]) => pareil(a[0], b[0])).map(([g, l]) => {
+      const [nb, total] = _totaux(l), pris = l.filter(b => _statutAffiche(b) !== 'disponible').length, tailles = l.map(_taille), o = ouvert(g);
+      const plage = l.length > 1 && l[0].categorie === 'profil' ? `de ${_fr(Math.min(...tailles), 2)} à ${_fr(Math.max(...tailles), 2)} m` : '';
+      return `<tr class="tr-groupe"><td colspan="${nbCols}"><button type="button" data-groupe="${_e(g)}" aria-expanded="${o}"><strong>${_e(g)}</strong><b>${nb}</b><span>${total}</span><span>${_fmtKg(l.reduce((s, b) => s + _kgElement(b), 0))}</span><small>${bas(l[0]) ? '<mark>sous le seuil</mark>' : ''}${[plage, pris ? `${pris} non libre${pris > 1 ? 's' : ''}` : ''].filter(Boolean).join(' · ')}</small></button></td></tr>${o ? l.map((b, i) => ligne(b, i % 2)).join('') : ''}`;
+    }).join('');
+  }
+
   function _htmlFiches(data) {
     if (!data.length) return `<div class="fiches"><p class="fiches-vide">Rien en stock pour ces critères.</p></div>`;
     const groupes = new Map();
@@ -1000,8 +1004,7 @@ const Stock = (() => {
       if (!_filtreZone) liste.forEach(([, l]) => l.sort((a, b) => (b.longueur_m || b.quantite || 0) - (a.longueur_m || a.quantite || 0)));
     }
     const deplies = liste.length === 1 || !!_texteStock() || !!_filtreZone;
-    if (deplies !== _groupesDeplies) { _groupesDeplies = deplies; _groupesBascules.clear(); }
-    const ouvert = g => deplies !== _groupesBascules.has(g), tous = liste.every(([g]) => ouvert(g));
+    const ouvert = _ouvertures(deplies), tous = liste.every(([g]) => ouvert(g));
     return `<div class="fiches">
       <p class="fiches-total"><span>${_totaux(data).join(' · ')}${_derniereMaj()}</span>${liste.length > 1 ? `<button type="button" data-groupes="${tous ? 'replier' : 'deplier'}">${tous ? 'Tout replier' : 'Tout déplier'}</button>` : ''}</p>
       ${liste.map(([g, l]) => {
@@ -1576,14 +1579,14 @@ const Stock = (() => {
     const admin = Auth.hasRight('can_validate');
     const modif = Auth.hasRight('can_edit');
     const vis   = _chargerColsVis();
-    const nbCols = COLS_PROFILS.filter(c => vis[c.key]).length + (modif ? 1 : 0); // +check si modif
+    const cols = _colonnes(COLS_PROFILS, vis, 'profil');
+    const nbCols = cols.length + (modif ? 1 : 0); // +check si modif
 
-    let h = `<table class="table-profils${modif ? '' : ' no-check'}"><thead><tr>`;
+    let h = `${_enteteTableau(data)}<table class="table-profils${modif ? '' : ' no-check'}"><thead><tr>`;
     if (modif) {
       h += '<th class="col-p-check"><input type="checkbox" id="chk-select-all-profils" title="Tout sélectionner"></th>';
     }
-    COLS_PROFILS.forEach(c => {
-      if (!vis[c.key]) return;
+    cols.forEach(c => {
       const cls   = `col-p-${c.key}`;
       const actif = c.tri && _tri.col === c.tri;
       const ind   = actif ? (_tri.ordre === 'asc' ? '▲' : '▼') : '⇅';
@@ -1613,7 +1616,7 @@ const Stock = (() => {
         filtre = `<button type="button" class="th-filtre-btn${nL ? ' th-filtre-actif' : ''}" data-filtre="p-lieu">${_e(lblL)}</button>`;
       } else if (c.key === 'classe') {
         const setCl = _filtresP.classe; const nCl = setCl.size;
-        const lblCl = nCl === 0 ? '— classe —' : nCl === 1 ? [...setCl][0] : `${nCl} ✓`;
+        const lblCl = nCl === 0 ? '— nuance —' : nCl === 1 ? [...setCl][0] : `${nCl} ✓`;
         filtre = `<button type="button" class="th-filtre-btn${nCl ? ' th-filtre-actif' : ''}" data-filtre="p-classe">${_e(lblCl)}</button>`;
       } else if (c.key === 'origine') {
         const setOr = _filtresP.origine; const nOr = setOr.size;
@@ -1631,22 +1634,21 @@ const Stock = (() => {
     if (!data.length) {
       h += `<tr><td colspan="${nbCols}" class="vide">Aucun profilé ne correspond aux filtres.</td></tr>`;
     } else {
-      data.forEach(b => {
+      h += _corpsTableau(data, nbCols, (b, pair) => {
         const attente  = b.statut === 'en_attente';
         const selectee = modif && _selectionIds.has(b.id);
-        let rowClass = '';
+        let rowClass = pair ? 'pair' : '';
         if (selectee) rowClass = 'ligne-selectee';
         else if (attente) rowClass = 'ligne-attente';
-        h += `<tr${rowClass ? ` class="${rowClass}"` : ''} data-id="${_e(b.id)}">`;
+        let h = `<tr${rowClass ? ` class="${rowClass}"` : ''} data-id="${_e(b.id)}">`;
         if (modif) {
           h += `<td class="col-p-check" onclick="event.stopPropagation()"><input type="checkbox" class="chk-barre" data-id="${_e(b.id)}"${selectee ? ' checked' : ''}></td>`;
         }
-        COLS_PROFILS.forEach(c => {
-          if (!vis[c.key]) return;
+        cols.forEach(c => {
           const ed = modif && COLS_EDITABLES_PROFIL.has(c.key);
           h += `<td class="col-p-${c.key}${ed ? ' cell-editable' : ''}"${ed ? ` data-field="${c.key}"` : ''}>${_cellProfil(c.key, b)}</td>`;
         });
-        h += '</tr>';
+        return h + '</tr>';
       });
     }
 
@@ -1663,10 +1665,10 @@ const Stock = (() => {
       case 'designation':
         return `${_e(b.designation)}<button class="btn-inline" onclick="Stock.ouvrirFicheSection('${_e(b.section_type)}','${_e(b.designation)}')" title="Fiche section">🔍</button>`;
       case 'longueur':
-        return b.longueur_m.toFixed(2);
+        return b.longueur_m.toFixed(2).replace('.', ',');
       case 'poids': {
         const p = _poidsEffectifProfil(b);
-        return p > 0 ? p.toFixed(1) : '—';
+        return p > 0 ? p.toFixed(1).replace('.', ',') : '—';
       }
       case 'classe':
         return b.classe_acier
@@ -1743,8 +1745,8 @@ const Stock = (() => {
           <td class="td-id"><span class="chip-id">${_e(b.id)}</span></td>
           <td><strong>${_e(b.section_type || '—')}</strong></td>
           <td>${_e(b.designation || '—')}</td>
-          <td>${typeof b.longueur_m === 'number' ? b.longueur_m.toFixed(2) + ' m' : '—'}</td>
-          <td>${poidsEff > 0 ? poidsEff.toFixed(1) : '—'}</td>
+          <td>${typeof b.longueur_m === 'number' ? b.longueur_m.toFixed(2).replace('.', ',') + ' m' : '—'}</td>
+          <td>${poidsEff > 0 ? poidsEff.toFixed(1).replace('.', ',') : '—'}</td>
           <td>${_e(b.lieu_stockage || '—')}</td>
           <td>${dateLabel}</td>
           <td>${_e(chantier)}</td>
@@ -1800,8 +1802,8 @@ const Stock = (() => {
           <td><strong>${b.epaisseur_mm} mm</strong></td>
           <td>${b.largeur_mm} × ${b.longueur_mm} mm</td>
           <td>${b.quantite ?? 0} pièce${(b.quantite ?? 0) > 1 ? 's' : ''}</td>
-          <td>${surfTot > 0 ? surfTot.toFixed(2) + ' m²' : '—'}</td>
-          <td>${poidsU > 0 ? (b.poids_total_kg || poidsU).toFixed(1) : '—'}</td>
+          <td>${surfTot > 0 ? surfTot.toFixed(2).replace('.', ',') + ' m²' : '—'}</td>
+          <td>${poidsU > 0 ? (b.poids_total_kg || poidsU).toFixed(1).replace('.', ',') : '—'}</td>
           <td>${_e(b.lieu_stockage || '—')}</td>
           <td>${dateLabel}</td>
           <td>${_e(chantier)}</td>
@@ -1850,11 +1852,11 @@ const Stock = (() => {
       case 'dimensions':
         return `${t.largeur_mm} × ${t.longueur_mm} mm`;
       case 'surf_unit':
-        return surf > 0 ? `<span style="color:#555">${surf.toFixed(2)} m²</span>` : '—';
+        return surf > 0 ? `<span style="color:#555">${surf.toFixed(2).replace('.', ',')} m²</span>` : '—';
       case 'quantite':
         return `${t.quantite} pièce${t.quantite > 1 ? 's' : ''}`;
       case 'surf_tot':
-        return surf > 0 ? `<span style="color:#555">${(surf * (t.quantite || 1)).toFixed(2)} m²</span>` : '—';
+        return surf > 0 ? `<span style="color:#555">${(surf * (t.quantite || 1)).toFixed(2).replace('.', ',')} m²</span>` : '—';
       case 'poids': {
         const u = t.poids_unitaire_kg != null ? Math.ceil(t.poids_unitaire_kg) : null;
         const tot = t.poids_total_kg  != null ? Math.ceil(t.poids_total_kg)    : null;
@@ -1885,10 +1887,10 @@ const Stock = (() => {
     const admin = Auth.hasRight('can_validate');
     const modif = Auth.hasRight('can_edit');
     const vis   = _chargerColsVisToles();
-    const colsVis = COLS_TOLES.filter(c => vis[c.key]);
+    const colsVis = _colonnes(COLS_TOLES, vis, 'tole');
     const nbCols  = colsVis.length + (modif ? 1 : 0); // +check si modif
 
-    let h = `<table class="table-toles${modif ? '' : ' no-check'}"><thead><tr>`;
+    let h = `${_enteteTableau(data)}<table class="table-toles${modif ? '' : ' no-check'}"><thead><tr>`;
     if (modif) h += '<th class="col-t-check"><input type="checkbox" id="chk-select-all-toles" title="Tout sélectionner"></th>';
     colsVis.forEach(c => {
       const actif  = _tri.col === c.tri;
@@ -1904,7 +1906,7 @@ const Stock = (() => {
         filtre = `<button type="button" class="th-filtre-btn${n ? ' th-filtre-actif' : ''}" data-filtre="t-type">${_e(lbl)}</button>`;
       } else if (c.key === 'classe') {
         const setCl = _filtresT.classe; const nCl = setCl.size;
-        const lblCl = nCl === 0 ? '— classe —' : nCl === 1 ? [...setCl][0] : `${nCl} ✓`;
+        const lblCl = nCl === 0 ? '— nuance —' : nCl === 1 ? [...setCl][0] : `${nCl} ✓`;
         filtre = `<button type="button" class="th-filtre-btn${nCl ? ' th-filtre-actif' : ''}" data-filtre="t-classe">${_e(lblCl)}</button>`;
       } else if (c.key === 'epaisseur') {
         const setE = _filtresT.epaisseur; const nE = setE.size;
@@ -1944,12 +1946,12 @@ const Stock = (() => {
     if (!data.length) {
       h += `<tr><td colspan="${nbCols + 1}" class="vide">Aucune tôle ne correspond aux filtres.</td></tr>`;
     } else {
-      data.forEach(t => {
+      h += _corpsTableau(data, nbCols, (t, pair) => {
         const attente    = t.statut === 'en_attente';
-        const stockBas   = !attente && _epSousSeuil.has(`${t.type_tole || '?'}|${t.epaisseur_mm}`);
-        const rowClass   = attente ? 'ligne-attente' : stockBas ? 'ligne-stock-bas' : t.is_chute ? 'ligne-chute' : '';
+        const stockBas   = !_parGroupe && !attente && _epSousSeuil.has(`${t.type_tole || '?'}|${t.epaisseur_mm}`);
+        const rowClass   = attente ? 'ligne-attente' : stockBas ? 'ligne-stock-bas' : t.is_chute ? 'ligne-chute' : pair ? 'pair' : '';
         const selectee = modif && _selectionIds.has(t.id);
-        h += `<tr${rowClass || selectee ? ` class="${[rowClass, selectee ? 'ligne-selectee' : ''].filter(Boolean).join(' ')}"` : ''} data-id="${_e(t.id)}">`;
+        let h = `<tr${rowClass || selectee ? ` class="${[rowClass, selectee ? 'ligne-selectee' : ''].filter(Boolean).join(' ')}"` : ''} data-id="${_e(t.id)}">`;
         if (modif) h += `<td class="col-t-check" onclick="event.stopPropagation()"><input type="checkbox" class="chk-barre" data-id="${_e(t.id)}"${selectee ? ' checked' : ''}></td>`;
         colsVis.forEach(c => {
           const editable = modif && COLS_EDITABLES_TOLE.has(c.key);
@@ -1957,8 +1959,8 @@ const Stock = (() => {
           const dataField = editable ? ` data-field="${c.key}"` : '';
           h += `<td class="${cls}"${dataField}>${_cellTole(c.key, t, modif)}</td>`;
         });
-        h += `</tr>`;
-      });
+        return h + '</tr>';
+      }, t => _epSousSeuil.has(`${t.type_tole || '?'}|${t.epaisseur_mm}`));
     }
 
     return h + '</tbody></table>';
@@ -3400,6 +3402,13 @@ ${sections}
         if (tous) {
           _groupesBascules.clear();
           if ((tous === 'deplier') !== _groupesDeplies) zoneTab.querySelectorAll('[data-groupe]').forEach(b => _groupesBascules.add(b.dataset.groupe));
+          return _filtrer();
+        }
+        const presentation = e.target.closest('[data-presentation]')?.dataset.presentation;
+        if (presentation) {
+          _parGroupe = presentation === 'groupes';
+          try { localStorage.setItem(CLE_GROUPES, _parGroupe ? 'oui' : 'non'); } catch { /* sans mémoire */ }
+          _tri = { col: null, ordre: 'asc' };
           return _filtrer();
         }
         const fiche = e.target.closest('[data-fiche]')?.dataset.fiche;
@@ -7539,7 +7548,13 @@ ${sections}
     try {
       if (window.SB) {
         const img = await window.SB.lireConfig('plan_image');
-        if (img) { _planImg = img; return; }
+        if (img) {
+          _planImg = img;
+          if (_onglet === 'plan') _rendrePlanStock();
+          const carte = document.getElementById('carte-plan-img');
+          if (carte && document.getElementById('m-carte').classList.contains('open')) carte.src = img;
+          return;
+        }
       }
     } catch(e) {
       console.warn('[Plan] Impossible de charger l\'image :', e);

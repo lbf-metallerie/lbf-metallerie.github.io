@@ -1,12 +1,13 @@
 /**
  * commande-mail.js — Mail de demande de commande, au modèle des mails du planning métallerie (sans DOM)
  * Même bandeau, même tableau, même police que la macro « Notifications » du fichier Excel.
+ * Collé dans Outlook, le texte perd sa couleur et sa police mais les cases gardent leur fond : jamais de texte clair sur fond foncé.
  * Outlook ignore « nowrap » et les <div> : tableaux, largeurs fixes et espaces insécables.
  */
 (function (racine) {
   'use strict';
 
-  const POLICE = 'font-family:Tahoma,Arial,sans-serif;', NAVY = '#2b2f3d', VERT = '#00673a', SP = '&nbsp;';
+  const POLICE = 'font-family:Tahoma,Arial,sans-serif;', NAVY = '#2b2f3d', VERT = '#00673a', GRIS_CLAIR = '#e9ebf0', VERT_CLAIR = '#dcefe4', SP = '&nbsp;';
   const TABLE = 'cellpadding="0" cellspacing="0" border="0" width="600"';
   const esc = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>');
 
@@ -16,7 +17,7 @@
     return `<table ${TABLE}><tr>${logo
       ? `<td width="150" style="width:150px;padding:0 12px 0 0;vertical-align:middle"><img src="${logo}" height="30" alt="Le Bras Frères"></td><td width="210" style="width:210px;border-left:1px solid #d5d7de;padding:0 12px;${titre}">ATELIER${SP}MÉTALLERIE</td>`
       : `<td width="360" style="width:360px;padding:0 12px 0 0;${titre}"><span style="color:#eb212e">LE${SP}BRAS${SP}FRÈRES</span>${SP}·${SP}ATELIER${SP}MÉTALLERIE</td>`}`
-      + `<td bgcolor="${NAVY}" style="background:${NAVY};color:#ffffff;${POLICE}font-size:10pt;font-weight:bold;letter-spacing:1px;padding:5px 12px;vertical-align:middle;mso-line-height-rule:exactly;line-height:16px">${esc(libelle.toUpperCase()).replace(/ /g, SP)}</td>`
+      + `<td bgcolor="${GRIS_CLAIR}" style="background:${GRIS_CLAIR};color:${NAVY};${POLICE}font-size:10pt;font-weight:bold;letter-spacing:1px;padding:5px 12px;vertical-align:middle;mso-line-height-rule:exactly;line-height:16px">${esc(libelle.toUpperCase()).replace(/ /g, SP)}</td>`
       + `<td style="font-size:1px">${SP}</td></tr><tr><td colspan="4" style="font-size:6px;line-height:6px">${SP}</td></tr></table>`
       + `<table ${TABLE}><tr><td style="border-top:3px solid #eb212e;font-size:1px;line-height:1px">${SP}</td></tr></table>`;
   }
@@ -24,8 +25,8 @@
   /** colonnes : { titre, droite, gras, vert } ; lignes : tableaux de textes. */
   function tableau(colonnes, lignes) {
     const aligne = c => c.droite ? 'right' : 'left';
-    return `<table ${TABLE} style="margin:4px 0 8px 0"><tr>${colonnes.map(c => { const fond = c.vert ? VERT : NAVY;
-      return `<td bgcolor="${fond}" style="background:${fond};${POLICE}font-size:8pt;color:#ffffff;font-weight:bold;padding:4px 6px;letter-spacing:1px;text-align:${aligne(c)}">${esc(c.titre.toUpperCase()).replace(/ /g, SP)}</td>`; }).join('')}</tr>${
+    return `<table ${TABLE} style="margin:4px 0 8px 0"><tr>${colonnes.map(c => { const fond = c.vert ? VERT_CLAIR : GRIS_CLAIR, trait = c.vert ? VERT : NAVY;
+      return `<td bgcolor="${fond}" style="background:${fond};${POLICE}font-size:8pt;color:${trait};font-weight:bold;padding:5px 6px;border-bottom:2px solid ${trait};letter-spacing:1px;text-align:${aligne(c)}">${esc(c.titre.toUpperCase()).replace(/ /g, SP)}</td>`; }).join('')}</tr>${
       lignes.map((l, i) => { const fond = i % 2 ? '#f7f8fa' : '#ffffff';
         return `<tr>${l.map((v, k) => `<td bgcolor="${fond}" style="background:${fond};${POLICE}font-size:9pt;color:${NAVY};padding:4px 6px;border-bottom:1px solid #e3e5ea;vertical-align:top;mso-line-height-rule:exactly;line-height:13px;text-align:${aligne(colonnes[k])}${colonnes[k].gras ? ';font-weight:bold' : ''}">${esc(v)}</td>`).join('')}</tr>`; }).join('')}</table>`;
   }
