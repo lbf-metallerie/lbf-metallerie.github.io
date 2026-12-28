@@ -1,5 +1,5 @@
 /**
- * auth.js — Moteur d'authentification Stock Métallerie LBF (Supabase Auth)
+ * auth.js — Moteur d'authentification Atelier Métallerie LBF (Supabase Auth)
  *
  * L'authentification réelle (email + mot de passe) est déléguée à Supabase Auth.
  * Pour compatibilité avec le reste de l'application (qui lit la session de façon
