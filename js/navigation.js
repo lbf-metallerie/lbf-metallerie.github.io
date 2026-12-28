@@ -19,7 +19,7 @@ const Navigation = (() => {
     ['preparer', 'Préparer', 'bibliotheque.html'],
     ['suivi',    'Suivi',    'stock.html#suivi'],
   ];
-  const CONTACT = 'mailto:yoann-debesse@lebrasfreres.fr?subject=Stock%20M%C3%A9tallerie%20%E2%80%94%20Demande';
+  const CONTACT = 'mailto:yoann-debesse@lebrasfreres.fr?subject=LBF%20-%20Atelier%20m%C3%A9tallerie';
 
   const svg = nom => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONES[nom]}</svg>`;
   const lien = ([cle, nom, href], icone) =>
