@@ -7176,7 +7176,7 @@ ${sections}
     return c.reference ? `${c.reference} — ${c.description}` : c.description;
   }
 
-  const _consoArticles = () => _consommables.map(c => ({ id: c.id, nom: c.description, reference: c.reference || '', categorie: c.categorie, qte: c.qte ?? 0, seuil: c.seuil_alerte || 0 }));
+  const _consoArticles = () => _consommables.map(c => ({ id: c.id, nom: c.description, reference: c.reference || '', categorie: c.categorie, qte: c.qte ?? 0, seuil: c.seuil_alerte || 0, prix: _consoDernierPrix(c.id) }));
 
   /** Un achat par ligne ; un nouvel article est créé une seule fois, même s'il sert à plusieurs lignes. */
   async function _enregistrerAjoutConso(lignes, { fournisseur, bl, date }) {

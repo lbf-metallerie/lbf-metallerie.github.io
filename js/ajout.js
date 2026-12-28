@@ -36,7 +36,7 @@ const AjoutStock = (() => {
     },
     conso: {
       titre: 'Ajouter des consommables', lignes: 'Articles', mot: 'article', autre: '+ Autre article',
-      repris: [], ordre: ['section', 'nb'], suite: 'section', options: 'Prix ou commentaire',
+      repris: [], ordre: ['section', 'nb', 'prix'], suite: 'section', options: 'Commentaire',
       champs: l => _combo(l, 'Article', 'Nom, référence…'),
     },
   };
@@ -57,7 +57,7 @@ const AjoutStock = (() => {
     div.innerHTML = `
       <div class="aj-champs">${S.champs(l)}
         <label>Nombre<input type="text" inputmode="numeric" data-aj="nb" autocomplete="off" value="1"></label>
-        ${conso ? '' : `<label>Nuance<select data-aj="nuance"><option value="">Non précisée</option>${NUANCES.map(n => `<option${n === l.nuance ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`}
+        ${conso ? '<label>Prix unitaire (€)<input type="text" inputmode="decimal" data-aj="prix" autocomplete="off" placeholder="Facultatif"></label>' : `<label>Nuance<select data-aj="nuance"><option value="">Non précisée</option>${NUANCES.map(n => `<option${n === l.nuance ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`}
         <button type="button" class="aj-suppr" data-aj="supprimer" aria-label="Retirer cette ligne">✕</button>
       </div>
       <div class="aj-nouveau" hidden></div>
@@ -75,7 +75,7 @@ const AjoutStock = (() => {
     const z = _dom(l).querySelector('.aj-options');
     if (!z.childElementCount) {
       const conso = sorte === 'conso';
-      z.innerHTML = `${conso ? '<label class="aj-champ">Prix unitaire en € (facultatif)<input type="text" inputmode="decimal" data-prix autocomplete="off"></label>' : '<div class="aj-champ">Chantier de cette ligne<div data-chantier></div></div>'}<label class="aj-champ">Commentaire<input type="text" data-commentaire maxlength="200" autocomplete="off"></label>${sorte === 'tole' ? '<label class="aj-case"><input type="checkbox" data-chute> C\'est une chute</label>' : ''}`;
+      z.innerHTML = `${conso ? '' : '<div class="aj-champ">Chantier de cette ligne<div data-chantier></div></div>'}<label class="aj-champ">Commentaire<input type="text" data-commentaire maxlength="200" autocomplete="off"></label>${sorte === 'tole' ? '<label class="aj-case"><input type="checkbox" data-chute> C\'est une chute</label>' : ''}`;
       if (!conso) ctx.monterChantier(z.querySelector('[data-chantier]'), `aj-ch-${l.cle}`);
     }
     z.hidden = !z.hidden;
@@ -85,7 +85,7 @@ const AjoutStock = (() => {
   function _majLigne(l) {
     const x = _fautes(l) ? null : A.mesurer(l, sorte), a = l.section;
     const mm = sorte === 'profil' && parseFloat(l.longueur.replace(',', '.')) >= 100 && A.lireLongueur(l.longueur);
-    _dom(l).querySelector('.aj-info span').textContent = sorte === 'conso' ? (a && !a.nouveau ? `${a.qte} en stock${x ? `, ${a.qte + l.nb} après` : ''}` : '')
+    _dom(l).querySelector('.aj-info span').textContent = sorte === 'conso' ? (a && !a.nouveau ? `${a.qte} en stock${x ? `, ${a.qte + l.nb} après` : ''}${a.prix != null ? ` · dernier prix ${_nb(a.prix, 2)} €` : ''}` : '')
       : [mm ? `${_nb(mm, 3)} m` : '', x && sorte === 'tole' ? `${_nb(x.mesure, 2)} m²` : '', x && (x.kg ? `${_nb(x.kg)} kg` : 'poids inconnu')].filter(Boolean).join(' · ');
     _faute(l, null);
     _majPied();
@@ -209,10 +209,10 @@ const AjoutStock = (() => {
 
   /** Prix facultatif : null si vide, NaN si illisible. */
   function _prix(l) {
-    const v = (_dom(l).querySelector('[data-prix]')?.value || '').replace(/[\s€]/g, '').replace(',', '.');
+    const v = (_champ(l, 'prix')?.value || '').replace(/[\s€]/g, '').replace(',', '.');
     return !v ? null : /^\d+(\.\d+)?$/.test(v) ? Number(v) : NaN;
   }
-  const _fautePrix = l => Number.isNaN(_prix(l)) ? { champ: 'nb', message: 'Prix non compris. Exemple : 12,50.' } : null;
+  const _fautePrix = l => Number.isNaN(_prix(l)) ? { champ: 'prix', message: 'Prix non compris. Exemple : 12,50.' } : null;
 
   async function _enregistrer() {
     if (enCours) return;
@@ -294,7 +294,7 @@ const AjoutStock = (() => {
       }
     });
     // Le « 1 » proposé est remplacé dès qu'on tape
-    m.addEventListener('focusin', e => { if (['section', 'nb'].includes(e.target.dataset.aj)) e.target.select(); if (e.target.dataset.aj === 'section') _proposer(e.target); });
+    m.addEventListener('focusin', e => { if (['section', 'nb', 'prix'].includes(e.target.dataset.aj)) e.target.select(); if (e.target.dataset.aj === 'section') _proposer(e.target); });
     m.addEventListener('focusout', e => {
       if (e.target.dataset.aj !== 'section') return;
       const l = _ligne(e.target);
@@ -342,7 +342,7 @@ const AjoutStock = (() => {
       if (e.key !== 'Enter' || rang < 0) return;
       e.preventDefault();
       if (rang < ordre.length - 1) { const n = _champ(l, ordre[rang + 1]); n.focus(); return n.select(); }
-      const f = _fautes(l);
+      const f = _fautes(l) || _fautePrix(l);
       if (f) { _faute(l, f); return _champ(l, f.champ).focus(); }
       _suivante(l);
     });
