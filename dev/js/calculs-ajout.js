@@ -46,6 +46,14 @@
 
   const exacte = (liste, saisie) => liste.find(x => cleProfil(x.nom) === cleProfil(saisie)) || null;
 
+  const _mots = t => cleProfil(String(t ?? '').replace(/\s+/g, '|')).split('|').filter(Boolean);
+  /** Consommables dont le nom, la référence ou la catégorie contiennent chaque mot ; sans saisie, ceux à racheter d'abord. */
+  function proposerConso(liste, saisie, max = 12) {
+    const mots = _mots(saisie), bas = x => !x.nouveau && x.seuil > 0 && x.qte <= x.seuil;
+    return liste.filter(x => { const t = _mots(`${x.nom} ${x.reference || ''} ${x.categorie || ''}`).join(' '); return mots.every(m => t.includes(m)); })
+      .sort((a, b) => (mots.length ? 0 : bas(b) - bas(a)) || a.nom.localeCompare(b.nom, 'fr')).slice(0, max);
+  }
+
   const lireEpaisseur = texte => {
     const r = /^(\d{1,3}(?:\.\d+)?)(mm)?$/.exec(String(texte ?? '').toLowerCase().replace(/\s/g, '').replace(',', '.'));
     return r && r[1] <= 300 ? Number(r[1]) : 0;
@@ -53,7 +61,7 @@
   /** Poids d'une tôle en kg, au dixième. */
   const poidsTole = (epaisseur, [largeur, longueur]) => Math.round(epaisseur * largeur * longueur * DENSITE / 1e5) / 10;
 
-  const _nb = nb => Number.isInteger(nb) && nb >= 1 && nb <= 200 ? null : { champ: 'nb', message: 'Indiquez un nombre entre 1 et 200.' };
+  const _nb = (nb, max = 200) => Number.isInteger(nb) && nb >= 1 && nb <= max ? null : { champ: 'nb', message: `Indiquez un nombre entre 1 et ${max}.` };
 
   /** Première faute de la ligne : { champ, message }, ou null. */
   const FAUTES = {
@@ -68,11 +76,17 @@
       if (!lireFormat(format)) return { champ: 'format', message: format ? 'Format non compris. Exemple : 1500x3000.' : 'Indiquez le format, par exemple 1500x3000.' };
       return _nb(nb);
     },
+    conso({ section, nb }) {
+      if (!section) return { champ: 'section', message: 'Choisissez l\'article dans la liste, ou créez-le.' };
+      if (section.nouveau && !section.categorie) return { champ: 'categorie', message: 'Choisissez la catégorie du nouvel article.' };
+      return _nb(nb, 9999);
+    },
   };
   const faute = (l, categorie = 'profil') => FAUTES[categorie](l);
 
   /** Nombre, mesure (m ou m²) et kg d'une ligne sans faute. */
   function mesurer(l, categorie = 'profil') {
+    if (categorie === 'conso') return { nb: l.nb, mesure: 0, kg: 0 };
     if (categorie === 'profil') { const m = lireLongueur(l.longueur) * l.nb; return { nb: l.nb, mesure: m, kg: m * l.section.pml }; }
     const f = lireFormat(l.format);
     return { nb: l.nb, mesure: f[0] * f[1] / 1e6 * l.nb, kg: poidsTole(lireEpaisseur(l.epaisseur), f) * l.nb };
@@ -83,7 +97,7 @@
       .reduce((t, x) => ({ nb: t.nb + x.nb, mesure: t.mesure + x.mesure, kg: t.kg + x.kg }), { nb: 0, mesure: 0, kg: 0 });
   }
 
-  const api = { lireLongueur, catalogue, proposer, exacte, lireEpaisseur, lireFormat, poidsTole, faute, mesurer, total };
+  const api = { lireLongueur, catalogue, proposer, proposerConso, exacte, lireEpaisseur, lireFormat, poidsTole, faute, mesurer, total };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else racine.CalculsAjout = api;
 })(typeof window !== 'undefined' ? window : globalThis);

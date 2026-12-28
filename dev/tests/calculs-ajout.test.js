@@ -43,3 +43,13 @@ test('tôles : épaisseur, format, fautes et poids', () => {
   assert.strictEqual(A.poidsTole(10, [1500, 3000]), 353.3);
   assert.deepStrictEqual(A.total([t, { ...t, type: '' }], 'tole'), { nb: 2, mesure: 9, kg: 706.6 });
 });
+
+test('consommables : recherche, à racheter d\'abord, fautes', () => {
+  const c = [{ nom: 'Électrode 3,2', reference: 'E-32', categorie: 'Soudure', qte: 40, seuil: 5 }, { nom: 'Buse', reference: 'R', categorie: 'Plasma', qte: 0, seuil: 2 }, { nom: 'Aimant', categorie: 'Finitions', qte: 3, seuil: 0 }];
+  assert.deepStrictEqual(A.proposerConso(c, '').map(x => x.nom), ['Buse', 'Aimant', 'Électrode 3,2']);
+  assert.deepStrictEqual(['electrode 3.2', 'e-32', 'soud', 'plasma bus', 'zz'].map(q => A.proposerConso(c, q).length), [1, 1, 1, 1, 0]);
+  assert.strictEqual(A.faute({ section: null, nb: 1 }, 'conso').champ, 'section');
+  assert.strictEqual(A.faute({ section: { nom: 'X', nouveau: true }, nb: 1 }, 'conso').champ, 'categorie');
+  assert.strictEqual(A.faute({ section: c[0], nb: 500 }, 'conso'), null);
+  assert.strictEqual(A.total([{ section: c[0], nb: 5 }, { section: c[1], nb: 2 }], 'conso').nb, 7);
+});
