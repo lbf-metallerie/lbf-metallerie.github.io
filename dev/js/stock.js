@@ -2801,7 +2801,7 @@ ${sections}
 
     // Titre dynamique selon l'onglet
     const titres = {
-      accueil: 'Accueil — Stock LBF',
+      accueil: 'Accueil — Atelier Métallerie',
       profils: 'Stock Profilés — LBF', toles: 'Stock Tôles — LBF',
       archivees: 'Stock Archivées — LBF', synthese: 'Synthèse Stock — LBF',
       plan: 'Plan stock — LBF', consommables: 'Consommables — LBF', sortir: 'Sortir — LBF'
