@@ -1,5 +1,5 @@
 /**
- * stock.js — Module Stock Métallerie Le Bras Frères
+ * stock.js — Module Atelier Métallerie Le Bras Frères
  * Conv. 5 — Formulaires, modales et persistance localStorage
  *
  * SOMMAIRE (Ctrl+G pour aller à la ligne)
@@ -2328,7 +2328,7 @@ const Stock = (() => {
 </style></head><body>
 <div class="hdr">
   <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Synthèse Profilés · ${perimetre}</div></div>
+  <div><div class="hdr-titre">Atelier Métallerie</div><div class="hdr-sous">Synthèse Profilés · ${perimetre}</div></div>
   <div>Imprimé le<br>${date}</div>
 </div>
 <h2>Récapitulatif</h2>
@@ -2431,7 +2431,7 @@ const Stock = (() => {
 </style></head><body>
 <div class="hdr">
   <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Synthèse Tôles</div></div>
+  <div><div class="hdr-titre">Atelier Métallerie</div><div class="hdr-sous">Synthèse Tôles</div></div>
   <div>Imprimé le<br>${date}</div>
 </div>
 <h2>Récapitulatif</h2>
@@ -2687,7 +2687,7 @@ const Stock = (() => {
 </style></head><body>
 <div class="hdr">
   <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Bilan consommation matière</div></div>
+  <div><div class="hdr-titre">Atelier Métallerie</div><div class="hdr-sous">Bilan consommation matière</div></div>
   <div>Imprimé le<br>${date}</div>
 </div>
 
@@ -3632,7 +3632,12 @@ ${sections}
       _rafraichirStock();
     });
     document.getElementById('btn-sel-sortir')?.addEventListener('click', () => { if (Sortir.ajouter([..._selectionIds])) _basculerOnglet('sortir'); });
-    document.getElementById('btn-sorties-toles')?.addEventListener('click', () => _basculerOnglet('sortir'));
+    // Les lignes cochées partent directement dans la sortie
+    document.querySelectorAll('.btn-vers-sortir').forEach(b => {
+      b.hidden = _estVisiteurAnonyme;
+      if (!Auth.hasRight('can_edit')) b.querySelector('span').textContent = 'Demander';
+      b.addEventListener('click', () => { if (!_selectionIds.size || Sortir.ajouter([..._selectionIds])) _basculerOnglet('sortir'); });
+    });
     document.getElementById('btn-sel-chantier')?.addEventListener('click',    () => _ouvrirActionGroupee('chantier'));
     document.getElementById('btn-sel-lieu')?.addEventListener('click',        () => _ouvrirActionGroupee('lieu'));
     document.getElementById('btn-sel-statut')?.addEventListener('click',      () => _ouvrirActionGroupee('statut'));
@@ -6857,7 +6862,7 @@ ${sections}
   <div class="entete">
     <div><img src="${logoUrl}" alt="LBF" style="height:36px;object-fit:contain;display:block"></div>
     <div>
-      <div class="hdr-titre">Stock Métallerie</div>
+      <div class="hdr-titre">Atelier Métallerie</div>
       <div class="hdr-sous">Consommables</div>
       <div class="meta">${resultats.length} élément(s)${filtresActifs.length ? ` · Filtres : ${filtresActifs.join(' · ')}` : ''}</div>
     </div>
@@ -7477,7 +7482,7 @@ ${sections}
     const pages = [];
     for (let i = 0; i < etiquettes.length; i += 8) pages.push(`<section>${etiquettes.slice(i, i + 8).join('')}</section>`);
 
-    w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Étiquettes QR — Stock Métallerie</title><style>
+    w.document.write(`<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><title>Étiquettes QR — Atelier Métallerie</title><style>
       @page { size: A4; margin: 0; }
       * { box-sizing: border-box; margin: 0; }
       body { font-family: Arial, sans-serif; color: #000; }
@@ -7538,7 +7543,7 @@ ${sections}
 <body>
 <div class="hdr">
   <div><img src="${logoUrl}" alt="LBF" style="height:38px;object-fit:contain;display:block"></div>
-  <div><div class="hdr-titre">Stock Métallerie</div><div class="hdr-sous">Plan de stockage</div></div>
+  <div><div class="hdr-titre">Atelier Métallerie</div><div class="hdr-sous">Plan de stockage</div></div>
   <div>Imprimé le<br>${date}</div>
 </div>
 <div class="wrap">
@@ -7962,7 +7967,7 @@ ${sections}
   <div class="entete">
     <div><img src="${logoUrl}" alt="LBF" style="height:36px;object-fit:contain;display:block"></div>
     <div>
-      <div class="hdr-titre">Stock Métallerie</div>
+      <div class="hdr-titre">Atelier Métallerie</div>
       <div class="hdr-sous">Sorties Tôles</div>
       <div class="meta">Période : ${periodeLabel} · ${resume}</div>
     </div>
@@ -8152,7 +8157,7 @@ ${sections}
   <div class="entete">
     <div><img src="${logoUrl}" alt="LBF" style="height:36px;object-fit:contain;display:block"></div>
     <div>
-      <div class="hdr-titre">Stock Métallerie</div>
+      <div class="hdr-titre">Atelier Métallerie</div>
       <div class="hdr-sous">${titreOnglet}</div>
       <div class="meta">${resultats.length} élément(s)${filtresActifs.length ? ` · Filtres : ${filtresActifs.join(' · ')}` : ''}</div>
     </div>
@@ -8433,7 +8438,7 @@ ${sections}
             : hist;
         }
       }
-      const backup = { version: '2', date: new Date().toISOString(), app: 'LBF Stock Métallerie', tables };
+      const backup = { version: '2', date: new Date().toISOString(), app: 'LBF Atelier Métallerie', tables };
       const blob   = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
       const url    = URL.createObjectURL(blob);
       const a      = document.createElement('a');
