@@ -5,7 +5,7 @@
 const Admin = (() => {
   'use strict';
   const C = CalculsAdmin;
-  const E = { page: '', requete: '', termines: false, type: 'Tout', journal: null, comptes: null, sauvegarde: undefined, mail: undefined, fiche: null };
+  const E = { page: '', requete: '', termines: false, type: 'Tout', journal: null, comptes: null, sauvegarde: undefined, copies: null, copie: null, mail: undefined, fiche: null };
   let ctx = null;
 
   const PAGES = {
@@ -26,8 +26,11 @@ const Admin = (() => {
   };
   const OPERATIONS = { ENTREE: 'Ajout', RETOUR: 'Retour en stock', VALIDATION: 'Validation', SORTIE: 'Sortie', ARCHIVAGE: 'Archivage', AFFECTATION: 'Affectation', MODIFICATION: 'Modification' };
   const TYPES = { Tout: null, Ajout: ['ENTREE', 'RETOUR', 'VALIDATION'], Sortie: ['SORTIE', 'ARCHIVAGE'], Affectation: ['AFFECTATION'], Modification: ['MODIFICATION'] };
-  const DONNEES = [['stock-profils', 'Profilés et leur historique'], ['stock-toles', 'Tôles et leur historique'], ['consommables', 'Consommables et mouvements'], ['demandes', 'Demandes'], ['debits', 'Débits de barres'],
-    ['repartitions', 'Calculs de tôles'], ['commandes', 'Commandes'], ['racks', 'Zones de stockage'], ['chantiers', 'Chantiers'], ['fournisseurs', 'Fournisseurs'], ['config', 'Réglages']];
+  // case à cocher, libellé, clés dans le fichier de sauvegarde
+  const DONNEES = [['stock-profils', 'Profilés et leur historique', ['stock_profils', 'historique_profils']], ['stock-toles', 'Tôles et leur historique', ['stock_toles', 'historique_toles']],
+    ['consommables', 'Consommables et mouvements', ['consommables', 'consommables_mouvements']], ['demandes', 'Demandes', ['demandes']], ['debits', 'Débits de barres', ['debits']],
+    ['repartitions', 'Calculs de tôles', ['repartitions_toles']], ['commandes', 'Commandes', ['commandes']], ['racks', 'Zones de stockage et inventaires', ['racks', 'inventaires']],
+    ['chantiers', 'Chantiers', ['chantiers']], ['fournisseurs', 'Fournisseurs', ['fournisseurs']], ['messages', 'Messages (sans les photos ni les fichiers)', ['messages']], ['config', 'Réglages', ['config']]];
   const LOT = 100;
 
   const $ = id => document.getElementById(id);
@@ -54,7 +57,7 @@ const Admin = (() => {
     zones:        () => `${_pl(ctx.racks().length, 'zone')}, plan, étiquettes QR`,
     fournisseurs: () => `${_pl(ctx.fournisseurs().length, 'fournisseur')}, service achat`,
     comptes:      () => E.comptes ? `${_pl(E.comptes.filter(u => u.actif).length, 'actif')}` : 'Qui a accès à l\'application',
-    sauvegarde:   () => E.sauvegarde ? `Dernière ${C.anciennete(E.sauvegarde)}` : E.sauvegarde === null ? 'Aucune enregistrée' : 'Télécharger, restaurer',
+    sauvegarde:   () => 'Automatique, chaque dimanche',
   };
 
   function _htmlSommaire() {
@@ -159,10 +162,22 @@ const Admin = (() => {
   }
 
   const _cases = (prefixe, coche) => DONNEES.map(([id, nom]) => `<label class="ad-case"><input type="checkbox" id="chk-${prefixe}-${id}"${coche ? ' checked' : ''}>${nom}</label>`).join('');
-  const _htmlSauvegarde = () => `${_titre('sauvegarde')}<section class="ad-carte"><strong>Télécharger une sauvegarde</strong><p>Le stock, les listes et les commandes dans un fichier daté, à garder en lieu sûr.${E.sauvegarde ? ` Dernière sauvegarde ${C.anciennete(E.sauvegarde)}.` : ''}</p>
+  const _jour = iso => { const t = new Date(iso).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }); return (t[0].toUpperCase() + t.slice(1)).replace(" 1 ", " 1er "); };
+  function _htmlSauvegarde() {
+    const autos = (E.copies || []).filter(c => c.motif === 'auto'), derniere = autos[0]?.cree_le, retard = E.copies && C.perime(derniere, 8);
+    const etat = E.erreurCopies || (!E.copies ? 'Chargement…' : retard
+      ? `La sauvegarde automatique n'a pas tourné${derniere ? ` depuis le ${_jour(derniere).toLowerCase()}` : ''}. Téléchargez-en une ci-dessous.`
+      : `Chaque dimanche soir, les 8 dernières sont gardées. Prochaine : ${_jour(C.prochaineSauvegarde(derniere)).toLowerCase()}.`);
+    const ligne = c => `<div class="ad-copie"><span><strong>${c.motif === 'auto' ? _jour(c.cree_le) : `Avant restauration, ${_jour(c.cree_le).toLowerCase()}`}</strong><small>${new Date(c.cree_le).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}, ${_pl(c.resume.en_stock, 'fiche')} en stock, ${_pl(c.resume.nb.consommables, 'consommable')}</small></span>
+      <button type="button" class="ch-bouton" data-ad="copie-telecharger" data-v="${c.id}">Télécharger</button><button type="button" class="ch-bouton" data-ad="copie-restaurer" data-v="${c.id}">Restaurer</button></div>`;
+    return `${_titre('sauvegarde')}<section class="ad-carte ad-etat${retard || E.erreurCopies ? ' alerte' : ''}"><strong>Sauvegarde automatique</strong><p>${etat}</p></section>
+    ${E.copies?.length ? `<h3>Sauvegardes gardées</h3><div class="ad-bloc">${E.copies.map(ligne).join('')}</div>` : ''}
+    <h3>Copie sur votre ordinateur</h3>
+    <section class="ad-carte"><strong>Télécharger l'état actuel</strong><p>Les sauvegardes automatiques restent en ligne avec l'application. Gardez aussi une copie chez vous, une fois par mois.${E.sauvegarde ? ` Dernière : ${C.anciennete(E.sauvegarde)}.` : ''}</p>
       <button type="button" id="btn-backup-export" class="ch-bouton vert ad-large" data-ad="sauvegarder">Télécharger la sauvegarde</button><details><summary>Choisir ce qu'elle contient</summary>${_cases('bkp', true)}</details></section>
-    <section class="ad-carte"><strong>Restaurer une sauvegarde</strong><p>Vous voyez le contenu du fichier avant de confirmer.</p><label class="ch-bouton ad-large" tabindex="0">Choisir un fichier<input type="file" id="input-backup-file" accept=".json" hidden></label><div id="backup-restore-recap"></div></section>
+    <section class="ad-carte"><strong>Restaurer depuis un fichier</strong><p>Vous voyez le contenu du fichier avant de confirmer.</p><label class="ch-bouton ad-large" tabindex="0">Choisir un fichier<input type="file" id="input-backup-file" accept=".json" hidden></label></section>
     <button type="button" class="ad-danger" data-ad="fiche" data-v="raz">Remettre à zéro des données</button>`;
+  }
 
   const HTML = { messages: () => `${_titre('messages')}<div id="ad-messages"></div>`, valider: _htmlValider, journal: _htmlJournal, chantiers: _htmlChantiers, zones: _htmlZones, fournisseurs: _htmlFournisseurs, comptes: _htmlComptes, sauvegarde: _htmlSauvegarde };
 
@@ -188,7 +203,8 @@ const Admin = (() => {
     if (page === 'journal') { E.type = 'Tout'; E.journal = { lignes: [] }; ctx.vuJournal(); _chargerJournal(); }
     if (page === 'comptes') { E.erreurComptes = ''; _chargerComptes(); }
     if (page === 'fournisseurs') _chargerMail();
-    if (E.sauvegarde === undefined) window.SB.lireConfig('derniere_sauvegarde').then(v => { E.sauvegarde = v; _rendreSommaire(); }, err => console.warn('[Admin]', err));
+    if (page === 'sauvegarde') _chargerCopies();
+    if (E.sauvegarde === undefined) window.SB.lireConfig('derniere_sauvegarde').then(v => { E.sauvegarde = v; if (E.page === 'sauvegarde') _rendrePage(); }, err => console.warn('[Admin]', err));
     _rendre();
     if (page === 'messages') Messages.afficher();
     window.scrollTo(0, 0);
@@ -206,6 +222,35 @@ const Admin = (() => {
     try { E.comptes = (await window.SB.appelerFonction('manage-users', { action: 'list' })).users || []; }
     catch (err) { console.error('[Admin]', err); E.comptes = null; E.erreurComptes = 'Comptes illisibles : vérifiez la connexion.'; }
     if (E.page === 'comptes') _rendre();
+  }
+
+  async function _chargerCopies() {
+    E.copies = null; E.erreurCopies = '';
+    try { E.copies = await window.SB.lire('sauvegardes', { colonnes: 'id,cree_le,motif,resume', order: 'cree_le.desc' }); }
+    catch (err) { console.error('[Admin]', err); E.erreurCopies = 'Sauvegardes illisibles : vérifiez la connexion.'; }
+    if (E.page === 'sauvegarde') _rendrePage();
+  }
+
+  async function _telechargerCopie(copie, bouton) {
+    bouton.disabled = true;
+    try {
+      const contenu = await window.SB.lireCopie(copie.id);
+      const url = URL.createObjectURL(new Blob([JSON.stringify(contenu, null, 2)], { type: 'application/json' }));
+      Object.assign(document.createElement('a'), { href: url, download: `lbf-backup-${CalculsStock.dateLocale(new Date(copie.cree_le))}.json` }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      ctx.notif('Sauvegarde téléchargée', 'succes');
+    } catch (err) { console.error('[Admin]', err); ctx.notif('Sauvegarde non téléchargée : réessayez', 'erreur'); }
+    bouton.disabled = false;
+  }
+
+  async function _lireFichier(e) {
+    const fichier = e.target.files?.[0];
+    e.target.value = '';
+    if (!fichier) return;
+    let contenu;
+    try { contenu = JSON.parse(await fichier.text()); } catch { /* signalé ci-dessous */ }
+    if (!contenu?.version || typeof contenu.tables !== 'object' || !contenu.tables) return ctx.notif('Ce fichier n\'est pas une sauvegarde de l\'application', 'erreur');
+    _ouvrirRestauration({ contenu, date: contenu.date, nb: Object.fromEntries(Object.entries(contenu.tables).filter(([, l]) => Array.isArray(l)).map(([k, l]) => [k, l.length])) });
   }
 
   async function _chargerMail() {
@@ -347,6 +392,29 @@ const Admin = (() => {
     f.querySelector('.ad-apercu').textContent = !nom ? '' : !n ? `${nom} : un seul emplacement` : `${_pl(n, 'emplacement')} : ${CalculsStock.lieuxDuRack({ nom, nb_allees: Math.min(a, 3), nb_etages: Math.min(n / a, 3) }).slice(0, 3).join(', ')}${n > 3 ? '…' : ''}`;
   }
 
+  /** source : { id } d'une sauvegarde gardée, ou { contenu } d'un fichier. */
+  function _ouvrirRestauration(source) {
+    const choix = DONNEES.filter(([, , cles]) => cles[0] in source.nb);
+    if (!choix.length) return ctx.notif('Cette sauvegarde est vide', 'erreur');
+    E.fiche = { type: 'restaurer', source };
+    _dialogue(`<h2>Restaurer : ${_e(_jour(source.date).toLowerCase())}</h2><p>Ce que vous cochez redevient comme à cette date. Ce qui a été ajouté ou modifié depuis est perdu.</p>
+      ${choix.map(([id, nom, cles]) => `<label class="ad-case"><input type="checkbox" id="chk-rst-${id}" checked>${nom}<small class="ad-qte">${source.nb[cles[0]]}</small></label>`).join('')}
+      <p>L'état actuel est sauvegardé juste avant : vous pourrez revenir en arrière.</p><p class="ad-erreur" role="alert" hidden></p>
+      <div class="ad-actions"><button type="button" class="ch-bouton" data-ad="fermer">Annuler</button><button type="button" class="ch-bouton rouge" id="btn-restaurer" data-ad="restaurer">Restaurer</button></div>`);
+  }
+
+  const _majRestaurer = () => { $('btn-restaurer').disabled = !$('ad-dialogue').querySelector('[type=checkbox]:checked'); };
+
+  function _restaurer() {
+    const { source } = E.fiche;
+    const tables = DONNEES.filter(([id]) => $(`chk-rst-${id}`)?.checked).flatMap(([, , cles]) => cles).filter(c => c in source.nb);
+    return _executer(async () => {
+      await window.SB.rpc('restaurer_sauvegarde', { p_tables: tables, p_id: source.id ?? null, p_contenu: source.contenu ?? null });
+      setTimeout(() => window.location.reload(), 1500);
+      return 'Restauration terminée, l\'application se recharge';
+    });
+  }
+
   function _ouvrirRaz() {
     E.fiche = { type: 'raz' };
     _dialogue(`<h2>Remettre à zéro</h2><p>Efface définitivement ce que vous cochez. Téléchargez d'abord une sauvegarde.</p>${_cases('raz', false)}
@@ -388,7 +456,10 @@ const Admin = (() => {
       case 'termines':    E.termines = !!v; return _rendrePage();
       case 'etiquettes':  return ctx.etiquettes(_tri(ctx.racks()));
       case 'etiquettes-zone': return ctx.etiquettes([o], true);
-      case 'sauvegarder': if (await ctx.sauvegarder()) { E.sauvegarde = new Date().toISOString(); _rendreSommaire(); } return;
+      case 'sauvegarder': if (await ctx.sauvegarder()) { E.sauvegarde = new Date().toISOString(); _rendrePage(); } return;
+      case 'copie-telecharger': return _telechargerCopie(E.copies.find(c => String(c.id) === v), b);
+      case 'copie-restaurer': { const c = E.copies.find(x => String(x.id) === v); return _ouvrirRestauration({ id: c.id, date: c.cree_le, nb: c.resume.nb }); }
+      case 'restaurer':   return _restaurer();
       case 'raz':         b.disabled = true; return ctx.remettreAZero();
     }
   }
@@ -397,7 +468,7 @@ const Admin = (() => {
     ctx = contexte;
     const s = $('section-admin');
     s.addEventListener('click', _clic);
-    s.addEventListener('change', e => { if (e.target.id === 'input-backup-file') ctx.lireFichier(e); });
+    s.addEventListener('change', e => { if (e.target.id === 'input-backup-file') return _lireFichier(e); if (E.fiche?.type === 'restaurer') _majRestaurer(); });
     s.addEventListener('keydown', e => { if (['Enter', ' '].includes(e.key) && e.target.matches('label.ch-bouton')) { e.preventDefault(); e.target.click(); } });
     s.addEventListener('input', e => {
       if (e.target.id === 'ad-recherche') { E.requete = e.target.value; if (E.page === 'journal') _rendreJournal(); else $('ad-liste').innerHTML = _htmlListeChantiers(); }
