@@ -241,7 +241,10 @@ const Stock = (() => {
   let _fournisseurs = [];  // { id, nom } depuis Supabase
   let _consommables    = [];  // { id, categorie, reference, description, qte, seuil_alerte } depuis Supabase
   let _consoFiltreCat  = '';  // catégorie active du filtre ('' = toutes)
+  let _commandes       = [];   // demandées au service achat, pas encore reçues
   let _consoRecherche  = '';
+  let _consoBas        = false;   // seulement ce qui est à racheter
+  const _aRacheter = c => c.seuil_alerte > 0 && (c.qte ?? 0) <= c.seuil_alerte;
   let _tri       = { col: null, ordre: 'asc' };
   let _selection = null;        // élément sélectionné (partagé avec les modales)
   let _demandes  = [];          // demandes en_attente chargées depuis Supabase (Conv. 6)
@@ -323,7 +326,7 @@ const Stock = (() => {
     try {
       // Tout est demandé en même temps ; seul le stock est indispensable
       const lire = (t, options, defaut = []) => window.SB.lire(t, options).catch(e => { console.warn(`[Stock] ${t} :`, e); return defaut; });
-      const [profils, toles, sectionsJson, sections, demandes, racks, chantiers, fournisseurs, consommables, mouvements, debits] = await Promise.all([
+      const [profils, toles, sectionsJson, sections, demandes, racks, chantiers, fournisseurs, consommables, mouvements, debits, commandes] = await Promise.all([
         ...['stock', 'stock_toles'].map(t => window.SB.lire(t, _estVisiteurAnonyme ? { colonnes: COLONNES_VISITEUR[t] } : {})),
         fetch('../data/sections.json').then(r => r.ok ? r.json() : null).catch(() => null),
         lire('sections', { order: 'sort_order' }, null),
@@ -334,6 +337,7 @@ const Stock = (() => {
         lire('consommables', { order: 'description' }),
         lire('consommables_mouvements', { order: 'date_mouvement' }),
         Auth.hasRight('can_edit') ? lire('debits', { colonnes: 'id,nom,chantier,etat,reserve_le,rappel_le,reservations' }) : [],
+        Auth.hasRight('can_edit') ? lire('commandes', { colonnes: 'etat,demandee_le,modifie_le,lignes', order: 'modifie_le.desc', limit: 200 }) : [],
         _chargerSeuils(),
       ]);
       const compteur = lignes => Math.max(0, ...lignes.map(x => parseInt((x.id || '').replace(/[^0-9]/g, ''), 10)).filter(n => !isNaN(n)));
@@ -356,6 +360,7 @@ const Stock = (() => {
       _consommables = consommables;
       _consoMouvements = mouvements;
       _debits = debits;
+      _commandes = commandes.filter(c => c.etat === 'demandee');
       _chargerDonnesPlan();   // image lourde : l'écran n'attend pas
 
     } catch (err) {
@@ -845,7 +850,7 @@ const Stock = (() => {
     filtrer.querySelector('b').textContent = nb || '';
     const z = document.getElementById('stock-puces'), x = z.scrollLeft;
     z.innerHTML = ''
-      + (conso ? '' : puce('dispo', '', 'Disponible', f.dispo.size === 1 && f.dispo.has('disponible')))
+      + (conso ? _consoBas || _consommables.some(_aRacheter) ? puce('bas', '', `À racheter (${_consommables.filter(_aRacheter).length})`, _consoBas) : '' : puce('dispo', '', 'Disponible', f.dispo.size === 1 && f.dispo.has('disponible')))
       + _famillesAccueil(type).map(([cle, nom]) => puce('famille', cle, nom, familles.has(cle))).join('');
     z.scrollLeft = x;
     const ajout = document.getElementById('stock-ajouter');
@@ -856,7 +861,7 @@ const Stock = (() => {
   function _chercherStock(texte) {
     _filtreAjouts = null;
     const champ = _champTexte();
-    if (_onglet === 'consommables') { _consoFiltreCat = ''; _consoRecherche = texte; }
+    if (_onglet === 'consommables') { _consoFiltreCat = ''; _consoBas = false; _consoRecherche = texte; }
     else if (_onglet === 'profils') { _filtresP.type.clear(); _filtresP.desig.clear(); }
     else { _filtresT.epaisseur.clear(); _filtresT.type.clear(); }
     champ.value = texte;
@@ -904,6 +909,7 @@ const Stock = (() => {
           if (!actif) f.dispo.add('disponible');
           break;
         }
+        case 'bas': _consoBas = !_consoBas; break;
         case 'famille': {
           const actif = puce.getAttribute('aria-pressed') === 'true';
           _chercherStock('');
@@ -2832,6 +2838,7 @@ ${sections}
       });
     } else if (onglet === 'consommables') {
       _consoFiltreCat = '';
+      _consoBas = false;
       _consoRecherche = '';
       const el = document.getElementById('conso-recherche');
       if (el) el.value = '';
@@ -6727,10 +6734,6 @@ ${sections}
   let _consoTriCol = 'description';
   let _consoTriDir = 'asc';
 
-  function _consoCatClasse(cat) {
-    return 'cat-' + (cat || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-');
-  }
-
   function _consoMouvementsDe(id) {
     return _consoMouvements
       .filter(m => m.consommable_id === id)
@@ -6738,21 +6741,34 @@ ${sections}
   }
 
   /** Dernier prix unitaire payé pour un consommable (dernier achat connu). */
+  /** Date de commande : celle de la commande en attente, sinon du dernier achat. */
+  function _consoCommande(id) {
+    const attente = _commandes.filter(c => (c.lignes || []).some(l => l.consommable_id === id)).map(c => c.demandee_le).filter(Boolean).sort().pop();
+    if (attente) return { jour: CalculsStock.dateLocale(new Date(attente)), attente: true };
+    const jour = _consoMouvementsDe(id).filter(m => m.type === 'achat').map(m => String(m.date_mouvement).slice(0, 10)).sort().pop();
+    return { jour: jour || '', attente: false };
+  }
+  const _jourFr = j => j.split('-').reverse().join('/');
+
   function _consoDernierPrix(id) {
     const achats = _consoMouvementsDe(id).filter(m => m.type === 'achat' && m.prix_unitaire != null);
     return achats.length ? achats[achats.length - 1].prix_unitaire : null;
   }
 
   const _CONSO_COLONNES = [
-    { col: 'categorie',    label: 'Catégorie',    num: false, cls: 'conso-col-cat'   },
-    { col: 'description',  label: 'Description',  num: false, cls: 'conso-col-desc'  },
-    { col: 'reference',    label: 'Référence',    num: false, cls: 'conso-col-ref'   },
-    { col: 'qte',          label: 'Qté',          num: true,  cls: 'conso-col-qte'   },
-    { col: 'seuil_alerte', label: 'Seuil alerte', num: true,  cls: 'conso-col-seuil' },
-    { col: 'dernier_prix', label: 'Dernier prix', num: true,  cls: 'conso-col-prix'  },
+    { col: 'categorie',    label: 'Catégorie' },
+    { col: 'description',  label: 'Article' },
+    { col: 'reference',    label: 'Référence' },
+    { col: 'etat',         label: 'État' },
+    { col: 'qte',          label: 'En stock' },
+    { col: 'seuil_alerte', label: 'Seuil d\'alerte', num: true },
+    { col: 'commande',     label: 'Date de commande' },
+    { col: 'dernier_prix', label: 'Dernier prix', num: true },
   ];
 
   function _consoValeurTri(c, col) {
+    if (col === 'commande') return _consoCommande(c.id).jour;
+    if (col === 'etat') return !c.qte ? 0 : _aRacheter(c) ? 1 : 2;
     if (col === 'dernier_prix') return _consoDernierPrix(c.id) ?? -1;
     if (col === 'qte' || col === 'seuil_alerte') return c[col] ?? 0;
     return (c[col] || '').toString().toLowerCase();
@@ -6763,14 +6779,14 @@ ${sections}
     const recherche = _consoRecherche.trim().toLowerCase();
     return _consommables.filter(c => {
       if (_consoFiltreCat && c.categorie !== _consoFiltreCat) return false;
+      if (_consoBas && !_aRacheter(c)) return false;
       if (recherche && !`${c.description} ${c.reference || ''}`.toLowerCase().includes(recherche)) return false;
       return true;
     }).sort((a, b) => {
       const va = _consoValeurTri(a, _consoTriCol);
       const vb = _consoValeurTri(b, _consoTriCol);
-      if (va < vb) return _consoTriDir === 'asc' ? -1 : 1;
-      if (va > vb) return _consoTriDir === 'asc' ?  1 : -1;
-      return 0;
+      const ordre = typeof va === 'string' ? va.localeCompare(vb, 'fr', { numeric: true }) : va - vb;
+      return (_consoTriDir === 'asc' ? ordre : -ordre) || (a.description || '').localeCompare(b.description || '', 'fr', { numeric: true });
     });
   }
 
@@ -6784,12 +6800,14 @@ ${sections}
         : s;
     };
 
-    const champs = ['categorie', 'description', 'reference', 'qte', 'seuil_alerte', 'dernier_prix'];
-    const entetes = ['Catégorie', 'Description', 'Référence', 'Qté', 'Seuil alerte', 'Dernier prix (€)'];
+    const champs = ['categorie', 'description', 'reference', 'qte', 'seuil_alerte', 'commande', 'commande_etat', 'dernier_prix'];
+    const entetes = ['Catégorie', 'Description', 'Référence', 'Qté', 'Seuil alerte', 'Date de commande', 'Commande', 'Dernier prix (€)'];
 
     const lignesData = _consommablesFiltresTries().map(c => {
       const dp = _consoDernierPrix(c.id);
-      const row = { ...c, dernier_prix: dp != null ? dp.toFixed(2) : '' };
+      const cmd = _consoCommande(c.id);
+      const row = { ...c, commande: cmd.jour ? _jourFr(cmd.jour) : '', commande_etat: cmd.attente ? 'En attente' : '',
+        dernier_prix: dp != null ? dp.toFixed(2).replace('.', ',') : '' };
       return champs.map(f => esc(row[f])).join(SEP);
     });
 
@@ -6811,6 +6829,7 @@ ${sections}
     const resultats = _consommablesFiltresTries();
 
     const filtresActifs = [];
+    if (_consoBas)            filtresActifs.push('À racheter');
     if (_consoFiltreCat)      filtresActifs.push(`Catégorie : ${_consoFiltreCat}`);
     if (_consoRecherche.trim()) filtresActifs.push(`Recherche : "${_consoRecherche.trim()}"`);
 
@@ -6818,16 +6837,18 @@ ${sections}
       day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
     });
 
-    const enTetes = `<tr><th>Catégorie</th><th>Description</th><th>Référence</th><th>Qté</th><th>Seuil alerte</th><th>Dernier prix</th></tr>`;
+    const enTetes = `<tr><th>Catégorie</th><th>Description</th><th>Référence</th><th>Qté</th><th>Seuil alerte</th><th>Date de commande</th><th>Dernier prix</th></tr>`;
     const lignes = resultats.map(c => {
       const dp = _consoDernierPrix(c.id);
+      const cmd = _consoCommande(c.id);
       return `<tr>
         <td>${_e(c.categorie)}</td>
         <td>${_e(c.description)}</td>
         <td>${_e(c.reference || '—')}</td>
         <td>${c.qte ?? 0}</td>
         <td>${c.seuil_alerte ?? 0}</td>
-        <td>${dp != null ? dp.toFixed(2) + ' €' : '—'}</td>
+        <td>${cmd.jour ? _jourFr(cmd.jour) + (cmd.attente ? ' (en attente)' : '') : '—'}</td>
+        <td>${dp != null ? dp.toFixed(2).replace('.', ',') + ' €' : '—'}</td>
       </tr>`;
     }).join('');
 
@@ -6892,84 +6913,38 @@ ${sections}
       wrap.innerHTML = `<div class="fiches"><p class="fiches-total"><span>${lignes.length} référence${lignes.length > 1 ? 's' : ''}${_derniereMaj()}</span></p>${lignes.map(c => {
         const qte = c.qte ?? 0, bas = c.seuil_alerte > 0 && qte <= c.seuil_alerte;
         return `<div class="conso-fiche${bas ? ' bas' : ''}" data-conso-id="${_e(c.id)}">
-          <button type="button" data-conso-action="options" aria-expanded="false"><strong>${_e(c.description)}</strong><small>${_e([c.categorie, c.reference].filter(Boolean).join(' · '))}</small></button>
+          <button type="button" data-conso-action="options" aria-expanded="false"><strong>${_e(c.description)}</strong><small>${_e([c.categorie, c.reference, _consoCommande(c.id).attente ? `commandé le ${_jourFr(_consoCommande(c.id).jour)}` : ''].filter(Boolean).join(' · '))}</small></button>
           <p><b>${qte}</b>${qte ? bas ? 'à racheter' : 'en stock' : 'rupture'}</p>
           <button type="button" class="conso-btn-moins" data-conso-action="moins-un" aria-label="Prendre 1 ${_e(c.description)}"${qte > 0 ? '' : ' disabled'}>−1</button>
           <div class="conso-options" hidden><label>Quantité en stock<input type="number" inputmode="numeric" min="0" step="1" value="${qte}" data-conso-field="qte"></label>
             <button type="button" data-conso-action="consommation">Sortir plusieurs</button><button type="button" data-conso-action="tendances">Tendances</button>
-            <button type="button" data-conso-action="editer">Modifier</button><button type="button" data-conso-action="supprimer">Supprimer</button></div></div>`;
+            <button type="button" data-conso-action="editer">Modifier</button><button type="button" data-conso-action="supprimer">Supprimer</button>${_consoCommande(c.id).jour && !_consoCommande(c.id).attente ? `<small>Dernière commande : ${_jourFr(_consoCommande(c.id).jour)}</small>` : ''}</div></div>`;
       }).join('') || '<p class="fiches-vide">Aucun consommable ne correspond.</p>'}</div>`;
       return;
     }
 
-    const ind = col => {
-      if (_consoTriCol !== col) return '<span class="tri-ind">⇅</span>';
-      return `<span class="tri-ind">${_consoTriDir === 'asc' ? '▲' : '▼'}</span>`;
+    const cols = _CONSO_COLONNES.filter(c => !(_parGroupe && c.col === 'categorie')), refs = n => `${n} référence${n > 1 ? 's' : ''}`, bas = lignes.filter(_aRacheter).length;
+    const ouvert = _ouvertures(true), categories = [...new Set(lignes.map(c => c.categorie))].sort((a, b) => a.localeCompare(b, 'fr'));
+    const tous = categories.every(ouvert);
+    const cellules = {
+      categorie: c => _e(c.categorie), description: c => `<strong>${_e(c.description)}</strong>`, reference: c => _e(c.reference) || '—',
+      etat: c => !c.qte ? '<span class="conso-etat rupture">Rupture</span>' : _aRacheter(c) ? '<span class="conso-etat bas">À racheter</span>' : '<span class="conso-etat">En stock</span>',
+      qte: c => `<span class="conso-qte-groupe"><button type="button" class="conso-btn-moins" data-conso-action="moins-un" title="J'en prends un" aria-label="Prendre 1 ${_e(c.description)}"${c.qte > 0 ? '' : ' disabled'}>−1</button><input type="number" class="conso-inline" min="0" step="1" value="${c.qte ?? 0}" data-conso-field="qte" aria-label="Quantité en stock, ${_e(c.description)}"></span>`,
+      seuil_alerte: c => c.seuil_alerte || '—',
+      commande: c => { const x = _consoCommande(c.id); return !x.jour ? '—' : `${_jourFr(x.jour)}${x.attente ? ' <span class="conso-etat bas">En attente</span>' : ''}`; },
+      dernier_prix: c => { const p = _consoDernierPrix(c.id); return p != null ? `${Number(p).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €` : '—'; },
     };
-
-    const thead = `<thead><tr>
-      ${_CONSO_COLONNES.map(c => {
-        const actif = _consoTriCol === c.col;
-        return `<th data-conso-tri="${c.col}" class="${c.cls}${c.num ? ' conso-num' : ''}${actif ? ' conso-tri-actif' : ''}"><span class="th-label">${c.label} ${ind(c.col)}</span></th>`;
-      }).join('')}
-      <th class="conso-col-actions"></th>
-    </tr></thead>`;
-
-    let tbodyHtml;
-    if (!lignes.length) {
-      tbodyHtml = `<tbody><tr><td colspan="7" class="vide">Aucun consommable</td></tr></tbody>`;
-    } else {
-      tbodyHtml = '<tbody>' + lignes.map(c => {
-        const bas = (c.seuil_alerte > 0 && c.qte <= c.seuil_alerte);
-        const dernierPrix = _consoDernierPrix(c.id);
-        return `<tr data-conso-id="${_e(c.id)}" class="${bas ? 'conso-ligne-alerte' : ''}">
-          <td><span class="conso-badge-cat ${_consoCatClasse(c.categorie)}">${_e(c.categorie)}</span></td>
-          <td class="conso-col-desc">
-            ${_e(c.description)}
-            <div class="conso-sub-mobile">${_e(c.reference || '')}</div>
-          </td>
-          <td class="conso-col-ref">${_e(c.reference || '—')}</td>
-          <td class="conso-num conso-col-qte">
-            <span class="conso-qte-groupe">
-              <button class="conso-btn-moins" data-conso-action="moins-un" title="J'en prends un" aria-label="Prendre 1 ${_e(c.description)}"${c.qte > 0 ? '' : ' disabled'}>−1</button>
-              <input type="number" class="conso-inline" min="0" step="1" value="${c.qte ?? 0}" data-conso-field="qte">
-            </span>
-            <div class="conso-sub-mobile">seuil ${c.seuil_alerte ?? 0}</div>
-          </td>
-          <td class="conso-num conso-col-seuil">${c.seuil_alerte ?? 0}</td>
-          <td class="conso-num">${dernierPrix != null ? dernierPrix.toFixed(2) + ' €' : '—'}</td>
-          <td class="conso-col-actions" style="text-align:center; white-space:nowrap">
-            <button class="conso-btn-icone" title="Enregistrer une consommation" data-conso-action="consommation">↓</button>
-            <button class="conso-btn-icone" title="Tendances" data-conso-action="tendances">📈</button>
-            <button class="conso-btn-icone" title="Modifier" data-conso-action="editer">✎</button>
-            <button class="conso-btn-icone" title="Supprimer" data-conso-action="supprimer">🗑</button>
-          </td>
-        </tr>`;
-      }).join('') + '</tbody>';
-    }
-
-    wrap.innerHTML = `<table class="tableau" id="conso-tableau">${thead}${tbodyHtml}</table>`;
-
-    wrap.querySelectorAll('th[data-conso-tri]').forEach(th => {
-      th.addEventListener('click', () => {
-        const col = th.dataset.consoTri;
-        if (_consoTriCol === col) {
-          _consoTriDir = _consoTriDir === 'asc' ? 'desc' : 'asc';
-        } else {
-          _consoTriCol = col;
-          _consoTriDir = 'asc';
-        }
-        _rendreConsommables();
-      });
-    });
-
-    const nbBas = _consommables.filter(c => c.seuil_alerte > 0 && c.qte <= c.seuil_alerte).length;
-    const badge = document.getElementById('badge-conso-bas');
-    if (badge) {
-      badge.style.display = nbBas ? 'inline-flex' : 'none';
-      const nb = badge.querySelector('.conso-bas-nb');
-      if (nb) nb.textContent = nbBas;
-    }
+    const ligne = (c, i) => `<tr data-conso-id="${_e(c.id)}" class="${i % 2 ? 'pair' : ''}">${cols.map(k => `<td${k.num ? ' class="conso-num"' : ''}>${cellules[k.col](c)}</td>`).join('')}
+      <td class="conso-actions"><button type="button" data-conso-action="consommation">Sortir</button><button type="button" data-conso-action="tendances">Tendances</button><button type="button" data-conso-action="editer">Modifier</button><button type="button" data-conso-action="supprimer">Supprimer</button></td></tr>`;
+    const corps = !lignes.length ? `<tr><td colspan="${cols.length + 1}" class="vide">Aucun consommable ne correspond.</td></tr>` : !_parGroupe ? lignes.map(ligne).join('') : categories.map(cat => {
+      const l = lignes.filter(c => c.categorie === cat), n = l.filter(_aRacheter).length, o = ouvert(cat);
+      return `<tr class="tr-groupe"><td colspan="${cols.length + 1}"><button type="button" data-groupe="${_e(cat)}" aria-expanded="${o}"><strong>${_e(cat)}</strong><b>${refs(l.length)}</b>${n ? `<mark>${n} à racheter</mark>` : ''}</button></td></tr>${o ? l.map(ligne).join('') : ''}`;
+    }).join('');
+    wrap.innerHTML = `<div class="tab-tete"><p><strong>${refs(lignes.length)}${bas ? ` · ${bas} à racheter` : ''}</strong>${_derniereMaj()}</p>
+      ${_parGroupe && categories.length > 1 ? `<button type="button" class="tab-lien" data-groupes="${tous ? 'replier' : 'deplier'}">${tous ? 'Tout replier' : 'Tout déplier'}</button>` : ''}
+      <div class="tab-mode" role="group" aria-label="Présentation"><button type="button" data-presentation="groupes" aria-pressed="${_parGroupe}">Par catégorie</button><button type="button" data-presentation="liste" aria-pressed="${!_parGroupe}">Liste</button></div></div>
+      <table class="tableau" id="conso-tableau"><thead><tr>${cols.map(c => { const actif = _consoTriCol === c.col;
+        return `<th data-conso-tri="${c.col}" class="${c.num ? 'conso-num' : ''}${actif ? ' conso-tri-actif' : ''}" aria-sort="${actif ? _consoTriDir === 'asc' ? 'ascending' : 'descending' : 'none'}"><span class="th-label">${c.label} <span class="tri-ind">${actif ? _consoTriDir === 'asc' ? '▲' : '▼' : '⇅'}</span></span></th>`; }).join('')}<th></th></tr></thead><tbody>${corps}</tbody></table>`;
   }
 
   /** Suggestions Description/Référence — dropdown maison (le <datalist> natif est trop
@@ -7426,6 +7401,16 @@ ${sections}
         _majQteConsommable(tr.dataset.consoId, parseInt(e.target.value, 10) || 0);
       });
       wrap.addEventListener('click', e => {
+        const d = e.target.closest('[data-groupe], [data-groupes], [data-presentation], th[data-conso-tri]')?.dataset;
+        if (d) {
+          if (d.groupe) { if (!_groupesBascules.delete(d.groupe)) _groupesBascules.add(d.groupe); }
+          else if (d.groupes) { _groupesBascules.clear(); if (d.groupes === 'replier') _consommables.forEach(c => _groupesBascules.add(c.categorie)); }
+          else if (d.presentation) { _parGroupe = d.presentation === 'groupes'; try { localStorage.setItem(CLE_GROUPES, _parGroupe ? 'oui' : 'non'); } catch { /* sans mémoire */ } }
+          else { _consoTriDir = _consoTriCol === d.consoTri && _consoTriDir === 'asc' ? 'desc' : 'asc'; _consoTriCol = d.consoTri; }
+          _rendreConsommables();
+          if (d.groupe) wrap.querySelector(`[data-groupe="${CSS.escape(d.groupe)}"]`)?.focus({ preventScroll: true });
+          return;
+        }
         const btn = e.target.closest('button[data-conso-action]');
         if (!btn) return;
         const tr = e.target.closest('[data-conso-id]');
