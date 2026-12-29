@@ -2751,7 +2751,7 @@ ${sections}
 
   function _basculerOnglet(onglet, garderMode = false) {
     if (onglet === 'sortir' && !garderMode) Sortir.choisirMode('sortir');
-    if (onglet === 'archivees' && !Auth.hasRight('can_validate')) return;
+    if (onglet === 'archivees' && !Auth.hasRight('can_edit')) return;
     const precedent = _onglet;
     _onglet = onglet;
     _tri    = { col: null, ordre: 'asc' };
