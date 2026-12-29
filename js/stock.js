@@ -242,6 +242,7 @@ const Stock = (() => {
   let _consommables    = [];  // { id, categorie, reference, description, qte, seuil_alerte } depuis Supabase
   let _consoFiltreCat  = '';  // catégorie active du filtre ('' = toutes)
   let _commandes       = [];   // demandées au service achat, pas encore reçues
+  let _derniereCopie;             // dernier téléchargement d'une sauvegarde (undefined : pas lu)
   let _consoRecherche  = '';
   let _consoBas        = false;   // seulement ce qui est à racheter
   const _aRacheter = c => c.seuil_alerte > 0 && (c.qte ?? 0) <= c.seuil_alerte;
@@ -361,6 +362,7 @@ const Stock = (() => {
       _consoMouvements = mouvements;
       _debits = debits;
       _commandes = commandes.filter(c => c.etat === 'demandee');
+      if (Auth.hasRight('can_validate')) window.SB.lireConfig('derniere_sauvegarde').then(v => { _derniereCopie = v; _rendreAccueil(); }, err => console.warn('[Accueil]', err));
       _chargerDonnesPlan();   // image lourde : l'écran n'attend pas
 
     } catch (err) {
@@ -1371,6 +1373,9 @@ const Stock = (() => {
         titre: c.description, detail: `${c.qte ?? 0} en stock, seuil ${c.seuil_alerte}`, droite: c.qte ? '' : 'Rupture',
         action: 'consommable', id: c.id, classe: c.qte ? '' : 'critique' }))]);
 
+    if (_derniereCopie !== undefined && CalculsAdmin.perime(_derniereCopie, 30)) sections.push(['Sauvegarde', [_ligneAccueil({
+      titre: 'Copie sur votre ordinateur à faire', detail: _derniereCopie ? `Dernière ${CalculsAdmin.anciennete(_derniereCopie)}` : 'Aucune copie téléchargée', action: 'sauvegarde' })]]);
+
     z.innerHTML = sections.filter(([, l]) => l.length).map(([titre, lignes]) =>
       `<section><h3>${titre} (${lignes.length})</h3>${lignes.join('')}</section>`).join('')
       || (Auth.hasRight('can_edit') ? '<p class="accueil-vide">Aucune alerte : rien à valider, rien sous les seuils.</p>'
@@ -1413,6 +1418,7 @@ const Stock = (() => {
         case 'retour-famille': _familleAccueil = ''; return _rendreGuide();
         case 'attente':      return _activerSectionAdmin('valider');
         case 'messages':     return _activerSectionAdmin('messages');
+        case 'sauvegarde':   return _activerSectionAdmin('sauvegarde');
         case 'inventaire':   return _ouvrirInventaire({ inventaire: id });
         case 'contact':      return _naviguer('contact');
         case 'mes-demandes': return _ouvrirMesDemandes();
@@ -8383,12 +8389,15 @@ ${sections}
       historiqueId: 'consommables_mouvements' },
     { id: 'consommables_mouvements', table: 'consommables_mouvements', label: 'Mouvements — Consommables', pk: 'id' },
     { id: 'demandes',              label: 'Demandes',                 pk: 'id',  chkBkp: 'chk-bkp-demandes',     chkRaz: 'chk-raz-demandes' },
-    { id: 'racks',                 label: 'Zones de stockage',        pk: 'id',  chkBkp: 'chk-bkp-racks',        chkRaz: 'chk-raz-racks' },
+    { id: 'racks',                 label: 'Zones de stockage',        pk: 'id',  chkBkp: 'chk-bkp-racks',        chkRaz: 'chk-raz-racks',
+      historiqueId: 'inventaires' },
+    { id: 'inventaires',           label: 'Inventaires',              pk: 'id' },
     { id: 'chantiers',             label: 'Chantiers',                pk: 'id',  chkBkp: 'chk-bkp-chantiers',    chkRaz: 'chk-raz-chantiers' },
     { id: 'fournisseurs',          label: 'Fournisseurs',             pk: 'id',  chkBkp: 'chk-bkp-fournisseurs', chkRaz: 'chk-raz-fournisseurs' },
     { id: 'debits',                label: 'Débits de barres',         pk: 'id',  chkBkp: 'chk-bkp-debits',       chkRaz: 'chk-raz-debits' },
     { id: 'repartitions_toles',    label: 'Calculs de tôles',         pk: 'id',  chkBkp: 'chk-bkp-repartitions', chkRaz: 'chk-raz-repartitions' },
     { id: 'commandes',             label: 'Commandes',                pk: 'id',  chkBkp: 'chk-bkp-commandes',    chkRaz: 'chk-raz-commandes' },
+    { id: 'messages',              label: 'Messages',                 pk: 'id',  chkBkp: 'chk-bkp-messages',     chkRaz: 'chk-raz-messages' },
     { id: 'config',                label: 'Configuration',            pk: 'key', chkBkp: 'chk-bkp-config',       chkRaz: 'chk-raz-config' },
   ];
 
@@ -8413,7 +8422,7 @@ ${sections}
         // Historique lié — toujours inclus avec son stock, jamais sélectionnable seul
         if (m.historiqueId) {
           const hMeta = _TABLES_META.find(x => x.id === m.historiqueId);
-          const hist  = await window.SB.lireTout(hMeta.table, hMeta.pk);
+          const hist  = await window.SB.lireTout(hMeta.table || hMeta.id, hMeta.pk);
           tables[hMeta.id] = hMeta.prefixeBarre
             ? hist.filter(r => r.barre_id?.startsWith(hMeta.prefixeBarre))
             : hist;
@@ -8429,92 +8438,13 @@ ${sections}
       const total = Object.values(tables).reduce((s, t) => s + t.length, 0);
       _notif(`Sauvegarde téléchargée — ${total} enregistrement(s)`, 'succes');
       if (selection.length < _TABLES_META.filter(m => m.chkBkp).length) return false;   // partielle : ne compte pas comme dernière sauvegarde
-      await window.SB.sauvegarderConfig('derniere_sauvegarde', backup.date).catch(e => console.warn('[Backup] Date non enregistrée :', e));
+      await window.SB.sauvegarderConfig('derniere_sauvegarde', backup.date).then(() => { _derniereCopie = backup.date; }).catch(e => console.warn('[Backup] Date non enregistrée :', e));
       return true;
     } catch(e) {
       _notif('Sauvegarde annulée — données illisibles, réessayez', 'erreur');
       console.error('[Backup] Erreur :', e);
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = 'Télécharger la sauvegarde'; }
-    }
-  }
-
-  async function _lireFichierBackup(e) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    try {
-      const backup = JSON.parse(await file.text());
-      if (!backup.tables || !backup.version) { _notif('Fichier invalide — pas une sauvegarde LBF', 'alerte'); return; }
-
-      const date   = _fmtDateHeure(backup.date);
-      // Les historiques liés (historiqueId) ne sont jamais affichés/cochés séparément —
-      // ils sont toujours restaurés avec leur table stock parente.
-      const idsHistoriqueLies = new Set(_TABLES_META.filter(m => m.historiqueId).map(m => m.historiqueId));
-      const tablesDispo = Object.entries(backup.tables).filter(([t]) => !idsHistoriqueLies.has(t));
-      const lignesChk = tablesDispo.map(([t, arr]) => {
-        const meta  = _TABLES_META.find(m => m.id === t);
-        const label = meta ? meta.label : t;
-        let total = arr.length;
-        if (meta?.historiqueId && backup.tables[meta.historiqueId]) total += backup.tables[meta.historiqueId].length;
-        return `<tr>
-          <td><label class="ad-case">
-            <input type="checkbox" class="chk-rst-table" data-table="${_e(t)}" checked>
-            <strong>${_e(label)}</strong>
-          </label></td>
-          <td class="r">${total}</td>
-        </tr>`;
-      }).join('');
-
-      const zone = document.getElementById('backup-restore-recap');
-      if (!zone) return;
-      zone.innerHTML = `
-        <div style="font-size:13px;color:#555;margin-bottom:10px">Sauvegarde du <strong>${_e(date)}</strong></div>
-        <table class="hist-table" style="margin-bottom:14px">
-          <thead><tr><th>Table</th><th class="r">Enregistrements</th></tr></thead>
-          <tbody>${lignesChk}</tbody>
-        </table>
-        <p style="color:#c0392b;font-size:13px;margin-bottom:12px">
-          ⚠ Les enregistrements des tables cochées seront écrasés. Action irréversible.
-        </p>
-        <button id="btn-backup-confirmer" class="ch-bouton rouge ad-large">Restaurer la sélection</button>`;
-      document.getElementById('btn-backup-confirmer').onclick = () => {
-        const choix = [...zone.querySelectorAll('.chk-rst-table:checked')].map(c => c.dataset.table);
-        if (!choix.length) { _notif('Sélectionnez au moins une table', 'alerte'); return; }
-        // Ajouter automatiquement l'historique lié à chaque stock sélectionné
-        const tablesChoisies = choix.flatMap(t => {
-          const meta = _TABLES_META.find(m => m.id === t);
-          return (meta?.historiqueId && backup.tables[meta.historiqueId]) ? [t, meta.historiqueId] : [t];
-        });
-        if (!confirm(`Restaurer ${choix.length} table(s) ?\n\nLes données actuelles seront remplacées.`)) return;
-        _restaurerSauvegarde(backup, tablesChoisies);
-      };
-    } catch(e) {
-      _notif('Impossible de lire le fichier', 'alerte');
-      console.error('[Restore] Erreur lecture :', e);
-    }
-  }
-
-  async function _restaurerSauvegarde(backup, tablesChoisies) {
-    const btn = document.getElementById('btn-backup-confirmer');
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ Restauration en cours…'; }
-    let total = 0, erreurs = 0;
-    for (const tableId of tablesChoisies) {
-      const rows = backup.tables[tableId];
-      if (!rows?.length) continue;
-      const meta       = _TABLES_META.find(m => m.id === tableId);
-      const physTable  = meta?.table || tableId;
-      for (const row of rows) {
-        try { await window.SB.upsert(physTable, row); total++; }
-        catch(e) { erreurs++; console.warn(`[Restore] ${physTable} :`, e); }
-      }
-    }
-    if (erreurs === 0) {
-      _notif(`Restauration terminée — ${total} enregistrement(s) restauré(s)`, 'succes');
-      setTimeout(() => window.location.reload(), 2000);
-    } else {
-      _notif(`Restauration partielle — ${total} ok, ${erreurs} erreur(s)`, 'alerte');
-      if (btn) { btn.disabled = false; btn.textContent = 'Réessayer'; }
     }
   }
 
@@ -8543,7 +8473,7 @@ ${sections}
         const hMeta = _TABLES_META.find(x => x.id === m.historiqueId);
         try {
           if (hMeta.prefixeBarre) await window.SB.viderTableParPrefixe(hMeta.table, 'barre_id', hMeta.prefixeBarre);
-          else                    await window.SB.viderTable(hMeta.table, hMeta.pk);
+          else                    await window.SB.viderTable(hMeta.table || hMeta.id, hMeta.pk);
           rapport.push(`✓ ${hMeta.label} vidé`);
         } catch(e) {
           erreurs++;
@@ -8714,7 +8644,7 @@ ${sections}
       },
       etiquettes: (zones, allees) => _imprimerEtiquettes(zones.flatMap(rack => [{ rack, allee: '' },
         ...(allees && rack.nb_allees > 1 ? Array.from({ length: rack.nb_allees }, (_, i) => ({ rack, allee: _labelAllee(i) })) : [])])),
-      rendrePlan: _rendreAdminPlan, sauvegarder: _exporterSauvegarde, lireFichier: _lireFichierBackup, remettreAZero: _remiseAZero,
+      rendrePlan: _rendreAdminPlan, sauvegarder: _exporterSauvegarde, remettreAZero: _remiseAZero,
     });
   }
 

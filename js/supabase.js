@@ -241,6 +241,14 @@ async function sbCompterHistorique(chantier) {
 //  CONFIGURATION APPLICATIVE
 // ═══════════════════════════════════════════════════════
 
+/** Contenu complet d'une sauvegarde gardée en base */
+async function sbLireCopie(id) {
+  const { data, error } = await _sb.from('sauvegardes').select('contenu').eq('id', id);
+  if (error) throw _erreur('lecture sauvegarde', error);
+  if (!data.length) throw new Error('Sauvegarde introuvable');
+  return data[0].contenu;
+}
+
 /**
  * Lit une valeur dans la table config.
  * @param {string} cle
@@ -305,6 +313,7 @@ window.SB = {
   lireHistoriqueParBarre: sbLireHistoriqueParBarre,
   lireSortiesToles:       sbLireSortiesToles,
   insererHistorique:      sbInsererHistorique,
+  lireCopie:              sbLireCopie,
   lireConfig:             sbLireConfig,
   sauvegarderConfig:      sbSauvegarderConfig,
   lireJournal:            sbLireJournal,

@@ -61,7 +61,19 @@
     return n <= 0 ? "aujourd'hui" : n === 1 ? 'hier' : `il y a ${n} jours`;
   }
 
-  const api = { doublon, liensChantier, dansRack, lieuxPerdus, lieuxRenommes, parJour, anciennete };
+  /** Prochaine sauvegarde automatique (dimanche 20h17 UTC), d'après la date de la dernière. */
+  function prochaineSauvegarde(derniere, maintenant = new Date()) {
+    const d = new Date(maintenant);
+    d.setUTCHours(20, 17, 0, 0);
+    d.setUTCDate(d.getUTCDate() + (7 - d.getUTCDay()) % 7);
+    if (d <= maintenant || (derniere && new Date(derniere) >= d)) d.setUTCDate(d.getUTCDate() + 7);
+    return d;
+  }
+
+  /** Plus vieux que n jours, ou jamais fait. */
+  const perime = (iso, jours, maintenant = new Date()) => !iso || maintenant - new Date(iso) > jours * 86400000;
+
+  const api = { prochaineSauvegarde, perime, doublon, liensChantier, dansRack, lieuxPerdus, lieuxRenommes, parJour, anciennete };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else racine.CalculsAdmin = api;
 })(typeof window !== 'undefined' ? window : globalThis);
