@@ -660,6 +660,7 @@ const Stock = (() => {
         _majDatalistChantiers();
       },
       chantier: nom => _labelChantier(nom) || nom,
+      kg: b => b.categorie === 'profil' ? _poidsEffectifProfil(b) : b.poids_unitaire_kg,
       demandee: id => _demandes.some(d => d.id_barre === id),
       debitDe: id => _debits.find(d => d.etat === 'reserve' && (d.reservations || []).some(x => x.id === id))?.nom || '',
       affecter: _affecterElement,
