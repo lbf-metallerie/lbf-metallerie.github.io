@@ -40,3 +40,12 @@ test('journal : jours de Paris', () => {
   assert.deepEqual(g.map(x => x.titre), ["Aujourd'hui", 'Hier', 'dimanche 20 décembre 2026']);
   assert.deepEqual([A.anciennete('2026-12-26T23:30:00Z', t), A.anciennete('2026-12-15T10:00:00Z', t), A.anciennete(null, t)], ["aujourd'hui", 'il y a 12 jours', '']);
 });
+
+test('sauvegarde : prochain dimanche 20h17 UTC, alerte quand elle est trop vieille', () => {
+  const p = (d, m) => A.prochaineSauvegarde(d, new Date(m)).toISOString();
+  assert.equal(p(null, '2026-12-29T10:00:00Z'), '2027-01-03T20:17:00.000Z');
+  assert.equal(p(null, '2027-01-03T10:00:00Z'), '2027-01-03T20:17:00.000Z');
+  assert.equal(p('2027-01-03T20:17:00.100Z', '2027-01-03T20:18:00Z'), '2027-01-10T20:17:00.000Z');
+  const t = new Date('2026-12-29T10:00:00Z');
+  assert.deepEqual([A.perime(null, 8, t), A.perime('2026-12-20T20:17:00Z', 8, t), A.perime('2026-12-27T20:17:00Z', 8, t)], [true, true, false]);
+});
